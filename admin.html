@@ -15,6 +15,7 @@
   .brand svg { width: 28px; height: 28px; }
   nav button { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; background: none; border: 0; padding: 9px 12px; border-radius: 8px; font: 500 14px var(--sans); color: var(--ink-2); cursor: pointer; }
   nav button .n { display: none; }
+  nav button[data-tab=golive] { font-weight: 600; color: var(--ink); margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; padding-top: 12px; }
   nav button.on { background: var(--surface); color: var(--ink); box-shadow: inset 3px 0 0 var(--ac); }
   nav button:disabled { opacity: .4; cursor: default; }
   .ng-setup, .area-setup { --ac: #5B8FA8; --ac-soft: color-mix(in srgb, #5B8FA8 14%, transparent); }
@@ -115,7 +116,7 @@ const appUrl = () => localStorage.getItem("ls_app_url") || new URL("index.html",
 
 let S = { study: null, studies: [], tab: "overview", cohorts: [], prompts: [] };
 const AREAS = [
-  { key: "setup", label: "Studie einrichten", hint: "Aufbau: Information, Einwilligung, Abfragen und Zeitplan festlegen", tabs: [["study", "Studie & Einwilligung"], ["cohorts", "Kurse & Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"]] },
+  { key: "setup", label: "Studie einrichten", hint: "Aufbau: Information, Einwilligung, Abfragen und Zeitplan festlegen", tabs: [["study", "Studie & Einwilligung"], ["cohorts", "Kurse & Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"], ["golive", "Go-Live"]] },
   { key: "run", label: "Studie durchführen", hint: "Abwicklung: Teilnehmende einladen, Rücklauf verfolgen, transkribieren und exportieren", tabs: [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["responses", "Antworten"], ["transcribe", "Transkription"], ["export", "Export"]] },
 ];
 const areaOf = (tab) => tab === "wizard" ? AREAS[0] : AREAS.find((a) => a.tabs.some(([k]) => k === tab)) || AREAS[1];
@@ -156,6 +157,26 @@ async function goLive() {
       await sb.rpc("esm_generate_deliveries");
       await loadStudies(); render(); toast("Die Studie ist live");
     } });
+}
+async function goLiveTab() {
+  const st = S.study;
+  M().innerHTML = head(st.title, "Go-<em>Live</em>") + `<p class="muted">Prüfe …</p>`;
+  const C = await goLiveChecks(), blocked = C.some((c) => c.must && !c.ok);
+  if (S.tab !== "golive") return;
+  const list = `<div class="stack">${C.map((c) => `<div class="row" style="align-items:flex-start;gap:10px"><span class="pill ${c.ok ? "ok" : c.must ? "err" : "orange"}" style="flex:none;min-width:64px;text-align:center">${c.ok ? "erfüllt" : c.must ? "fehlt" : "Hinweis"}</span><span style="flex:1">${c.text}</span>${c.ok ? "" : `<button type="button" class="btn ghost small" data-goto="${c.tab}">Öffnen</button>`}</div>`).join("")}</div>`;
+  M().innerHTML = head(st.title, "Go-<em>Live</em>") + `<div class="card" style="max-width:880px">
+    <div class="notice ${st.active ? "ok" : ""}" style="margin-bottom:18px">${st.active ? "<b>Die Studie ist live.</b> Teilnehmende können sich anmelden und erhalten Abfragen nach Zeitplan." : "<b>Die Studie ist ein Entwurf.</b> Alles Bisherige ist gespeichert. Teilnehmende können sich erst nach dem Go-Live anmelden, und erst dann werden Abfragen geplant."}</div>
+    <h3>Prüfung vor dem <em>Start</em></h3>${list}
+    <div class="row" style="margin-top:24px">${st.active
+      ? `<button class="btn ghost" id="toDraft" type="button">Zurück in den Entwurf</button>`
+      : `<button class="btn primary" id="glGo" type="button" ${blocked ? "disabled" : ""}>Jetzt live schalten</button><button class="btn ghost" id="glPv" type="button">Vorher in der Smartphone-Vorschau ansehen</button>`}</div>
+    ${!st.active && blocked ? `<p class="small muted" style="margin-top:12px">Die mit „fehlt“ markierten Punkte müssen vor dem Go-Live erledigt sein.</p>` : ""}</div>`;
+  M().querySelectorAll("[data-goto]").forEach((x) => x.onclick = () => { S.tab = x.dataset.goto; render(); });
+  document.getElementById("toDraft")?.addEventListener("click", toDraft);
+  document.getElementById("glPv")?.addEventListener("click", () => preview(st.consent_required ? "consent" : "home"));
+  document.getElementById("glGo")?.addEventListener("click", () => dialog({ eyebrow: st.title, title: "Studie live schalten", ok: "Jetzt live schalten",
+    html: `<p class="muted">Ab jetzt können sich Teilnehmende anmelden und erhalten Abfragen nach Zeitplan. Du kannst die Studie später wieder in den Entwurf zurücksetzen.</p>`,
+    onOk: async () => { must(await sb.from("esm_studies").update({ active: true }).eq("id", st.id)); await sb.rpc("esm_generate_deliveries"); await loadStudies(); render(); toast("Die Studie ist live"); } }));
 }
 async function toDraft() {
   dialog({ eyebrow: S.study.title, title: "Zurück in den Entwurf", ok: "In den Entwurf setzen",
@@ -261,7 +282,7 @@ function render() {
       ${AREAS.map((a) => `<div class="navgroup ng-${a.key} ${areaOf(S.tab).key === a.key ? "cur" : ""}">
         <div class="ng-head"><i></i>${a.label}</div>
         ${a.key === "setup" ? `<button class="ng-new ${S.tab === "wizard" ? "on" : ""}" id="wzNew"><span>+</span>${localStorage.getItem("ls_wizard") ? "Neue Studie (Entwurf fortsetzen)" : "Neue Studie anlegen"}</button>` : ""}
-        <nav>${a.tabs.map(([k, l], i) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}" ${S.study ? "" : "disabled"}><span class="n">${String(i + 1).padStart(2, "0")}</span>${l}</button>`).join("")}</nav></div>`).join("")}
+        <nav>${a.tabs.map(([k, l], i) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}" ${S.study ? "" : "disabled"}><span class="n">${String(i + 1).padStart(2, "0")}</span>${l}${k === "golive" && S.study ? `<span class="pill ${S.study.active ? "ok" : "orange"}" style="margin-left:auto">${S.study.active ? "live" : "Entwurf"}</span>` : ""}</button>`).join("")}</nav></div>`).join("")}
       <div style="margin-top:auto" class="small muted">${esc(S.user.email)}<br><a href="#" id="logout">Abmelden</a></div>
     </aside>
     <div class="content area-${areaOf(S.tab).key}">
@@ -275,13 +296,13 @@ function render() {
   };
   document.querySelectorAll("nav button").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
   document.getElementById("wzNew").onclick = wzStart;
-  document.getElementById("goLive")?.addEventListener("click", goLive);
+  document.getElementById("goLive")?.addEventListener("click", () => { S.tab = "golive"; render(); });
   document.getElementById("pvBtn")?.addEventListener("click", () => preview(S.study.consent_required ? "consent" : "home"));
   document.getElementById("logout").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); S.user = null; showLogin(); };
   if (S.tab === "wizard" && S.wz) return wizard();
   if (S.tab === "wizard") S.tab = "overview";
   if (!S.study) { document.getElementById("main").innerHTML = `<h1>Erste <em>Studie</em> anlegen</h1><p class="muted">Der Assistent führt dich in sieben Schritten von der Studieninformation bis zu den Zugangscodes.</p><button class="btn primary" id="ns">Studie anlegen</button>`; document.getElementById("ns").onclick = () => wzStart(); return; }
-  ({ overview, participants, cohorts, prompts, schedule, responses, transcribe: transcribeTab, exportTab, study: studyTab })[S.tab === "export" ? "exportTab" : S.tab]();
+  ({ overview, participants, cohorts, prompts, schedule, responses, transcribe: transcribeTab, exportTab, study: studyTab, golive: goLiveTab })[S.tab === "export" ? "exportTab" : S.tab]();
 }
 const M = () => document.getElementById("main");
 const head = (eyebrow, title, actions = "") => `<div class="head"><div><div class="eyebrow">${esc(eyebrow)}</div><h1>${title}</h1></div><div class="row noprint">${actions}</div></div>`;
@@ -1040,7 +1061,7 @@ async function studyTab() {
       consent_version: st.consent_version + (document.getElementById("nv").checked ? 1 : 0) }).eq("id", st.id));
     await loadStudies(); toast("Gespeichert"); render();
   };
-  document.getElementById("goLive2")?.addEventListener("click", goLive);
+  document.getElementById("goLive2")?.addEventListener("click", () => { S.tab = "golive"; render(); });
   document.getElementById("toDraft")?.addEventListener("click", toDraft);
   document.getElementById("del").onclick = async () => {
     if (prompt(`Löscht die Studie mit ALLEN Teilnehmenden, Antworten und Audios. Zum Bestätigen den Titel eingeben:\n${S.study.title}`) !== S.study.title) return;
