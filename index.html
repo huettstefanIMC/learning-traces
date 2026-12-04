@@ -76,6 +76,9 @@ let code = localStorage.getItem("ls_code");
 const urlCode = new URLSearchParams(location.search).get("code");
 if (urlCode) { code = urlCode.toUpperCase(); localStorage.setItem("ls_code", code); history.replaceState(null, "", location.pathname); }
 
+const urlJoin = new URLSearchParams(location.search).get("k");
+if (urlJoin) history.replaceState(null, "", location.pathname);
+
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 async function api(body) {
@@ -151,6 +154,41 @@ function rich(t) {
     if (lines[0].startsWith("# ")) h = `<h3>${esc(lines.shift().slice(2))}</h3>`;
     return h + (lines.length ? `<p>${lines.map(esc).join("<br>")}</p>` : "");
   }).join("");
+}
+
+// Selbstanmeldung über den QR-Code eines Kurses
+async function showJoin(token) {
+  view = "join";
+  $view.innerHTML = `<p class="muted">Lade …</p>`;
+  let info;
+  try { info = await api({ action: "join_info", token }); } catch (e) { return showLogin(e.message); }
+  $view.innerHTML = `
+    <div class="eyebrow">Anmeldung zur Studie</div>
+    <h1>${esc(info.study)}</h1>
+    <div class="card"><div class="eyebrow" style="margin-bottom:8px">Dein Kurs</div><h3 style="margin:0">${esc(info.cohort)}</h3></div>
+    ${info.open ? `<p class="muted" style="margin-top:18px">Mit „Teilnahme starten“ bekommst du einen persönlichen Code. Danach liest du die Studieninformation und entscheidest, ob du teilnehmen möchtest.</p>
+      <div id="jerr" class="notice err hidden" style="margin-bottom:14px"></div>
+      <div class="stack"><button class="btn primary block" id="jGo">Teilnahme starten</button><button class="btn ghost block" id="jHave">Ich habe bereits einen Code</button></div>`
+    : `<div class="notice" style="margin-top:18px">Die Anmeldung für diesen Kurs ist derzeit nicht möglich. Bitte wende dich an die Studienleitung.</div><button class="btn ghost block" id="jHave" style="margin-top:14px">Ich habe bereits einen Code</button>`}`;
+  document.getElementById("jHave").onclick = () => showLogin();
+  const go = document.getElementById("jGo");
+  if (go) go.onclick = async () => {
+    go.disabled = true; go.textContent = "Einen Moment …";
+    try {
+      const r = await api({ action: "join", token });
+      code = r.code; localStorage.setItem("ls_code", code); state = r; showCode();
+    } catch (e) { const er = document.getElementById("jerr"); er.textContent = e.message; er.classList.remove("hidden"); go.disabled = false; go.textContent = "Teilnahme starten"; }
+  };
+}
+function showCode() {
+  view = "code"; window.scrollTo(0, 0);
+  $view.innerHTML = `
+    <div class="eyebrow">Dein Zugang</div>
+    <h1>Dein persönlicher <em>Code</em></h1>
+    <div class="card" style="text-align:center"><div class="mono" style="font-size:34px;letter-spacing:.2em;font-weight:500;padding:8px 0">${esc(code)}</div></div>
+    <p class="muted" style="margin-top:16px"><b>Bitte notiere den Code oder mach jetzt einen Screenshot.</b> Du brauchst ihn, wenn du die App auf dem Home-Bildschirm installierst, das Handy wechselst oder deine Daten löschen lassen möchtest. Der Code ist nicht mit deinem Namen verknüpft – niemand kann ihn für dich wiederherstellen.</p>
+    <button class="btn primary block" id="cGo">Ich habe den Code notiert – weiter</button>`;
+  document.getElementById("cGo").onclick = () => state.consent_required ? showConsent() : showHome();
 }
 
 function showConsent() {
@@ -427,7 +465,7 @@ document.getElementById("logoutBtn").onclick = () => {
 };
 document.addEventListener("visibilitychange", () => { if (!document.hidden && state && view === "home") load(); });
 
-code ? load() : showLogin();
+code ? load() : urlJoin ? showJoin(urlJoin) : showLogin();
 </script>
 </body>
 </html>

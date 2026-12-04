@@ -57,6 +57,7 @@
   .wz-steps button.done { color: var(--ink); } .wz-steps button.done b { background: var(--ok-soft); color: var(--ok); }
   .wz-steps button.on { color: var(--ink); border-color: var(--orange); background: var(--surface); } .wz-steps button.on b { background: var(--orange); color: #1F2A30; }
   .wz .row { margin-bottom: 12px; align-items: flex-end; }
+  .qrbox { background: #fff; padding: 12px; border-radius: 12px; line-height: 0; } .qrbox svg { width: 210px; height: 210px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--orange-soft); color: var(--orange-ink); font: 500 13px var(--mono); }
   .chip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 12px; padding: 2px 4px; }
@@ -335,12 +336,16 @@ async function cohorts() {
   const scheds = must(await sb.from("esm_schedules").select("*").eq("study_id", S.study.id).order("created_at"));
   const ovs = scheds.length ? must(await sb.from("esm_schedule_overrides").select("*").in("schedule_id", scheds.map((x) => x.id))) : [];
   const prT = Object.fromEntries(S.prompts.map((p) => [p.id, p.title]));
+  const members = must(await sb.from("esm_participants").select("cohort_id").eq("study_id", S.study.id));
+  const nIn = (c) => members.filter((m) => m.cohort_id === c.id).length;
+  const joinUrl = (c) => appUrl() + "?k=" + c.join_token;
   const stdTime = (x) => x.time_to ? `${x.time_from.slice(0, 5)}–${x.time_to.slice(0, 5)}` : x.time_from.slice(0, 5);
   const whenTxt = (x) => x.anchor === "fixed" ? d8(x.fire_date) : x.anchor === "course_day" ? "jeder Kurstag" : x.anchor === "course_end" ? `${x.day_offset} Tage nach Kursende` : `Tag ${x.day_offset} ab Start`;
   M().innerHTML = head(S.study.title, "Kurse & <em>Kohorten</em>", `<button class="btn primary" id="add">Kohorte anlegen</button>`) + `
-    <p class="small muted">Versetzter Studieneinstieg: Jeder Kurs ist eine Kohorte mit eigenen Kurstagen und – wenn nötig – eigenen Triggerzeiten. Der Zeitplan gilt für alle Kohorten; pro Kurs kannst du die Uhrzeiten einzelner Einträge abweichend einstellen, zum Beispiel wenn ein Kurs früher endet.</p>
-    <div class="tbl"><table><thead><tr><th>Name</th><th>Kurstage</th><th>Kursende</th><th>Studienstart</th><th>Triggerzeiten</th><th></th></tr></thead><tbody>
-    ${S.cohorts.map((c) => { const cd = c.course_days || []; return `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${cd.length ? cd.map((d) => d8(d)).join(" · ") : '<span class="muted">–</span>'}</td><td>${cd.length ? d8(cd[cd.length - 1]) : "–"}</td><td>${d8(c.start_date)}</td><td>${(() => { const n = ovs.filter((o) => o.cohort_id === c.id).length; return n ? `<span class="pill orange">${n} eigene</span>` : '<span class="muted">Standard</span>'; })()}</td><td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="6" class="muted">Noch keine Kohorten.</td></tr>`}
+    <p class="small muted">Versetzter Studieneinstieg: Jeder Kurs ist eine Kohorte mit eigenen Kurstagen, eigenem QR-Code zur Selbstanmeldung und – wenn nötig – eigenen Triggerzeiten. Der Zeitplan gilt für alle Kohorten; pro Kurs kannst du die Uhrzeiten einzelner Einträge abweichend einstellen, zum Beispiel wenn ein Kurs früher endet.</p>
+    <div class="tbl"><table><thead><tr><th>Name</th><th>Kurstage</th><th>Kursende</th><th>Studienstart</th><th>Triggerzeiten</th><th>Teilnehmende</th><th>Selbstanmeldung</th><th></th></tr></thead><tbody>
+    ${S.cohorts.map((c) => { const cd = c.course_days || []; return `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${cd.length ? cd.map((d) => d8(d)).join(" · ") : '<span class="muted">–</span>'}</td><td>${cd.length ? d8(cd[cd.length - 1]) : "–"}</td><td>${d8(c.start_date)}</td><td>${(() => { const n = ovs.filter((o) => o.cohort_id === c.id).length; return n ? `<span class="pill orange">${n} eigene</span>` : '<span class="muted">Standard</span>'; })()}</td><td>${nIn(c)}</td><td>${c.join_open ? (nIn(c) >= c.join_max ? '<span class="pill err">voll</span>' : '<span class="pill ok">offen</span>') : '<span class="pill">geschlossen</span>'}</td>
+      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="qr">QR-Code</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">Noch keine Kohorten.</td></tr>`}
     </tbody></table></div>`;
   const edit = (c) => { let getDays; dialog({
     eyebrow: "Kohorte", title: c ? "Kohorte bearbeiten" : "Neue Kohorte",
@@ -382,8 +387,33 @@ async function cohorts() {
       const n = must(await sb.rpc("esm_generate_deliveries")); toast(`Gespeichert · ${n} Zustellungen geplant`); await loadStudyMeta(); cohorts();
     },
   }); };
+  const qrDlg = (c) => {
+    const q = qrcode(0, "M"); q.addData(joinUrl(c)); q.make();
+    dialog({ eyebrow: "Selbstanmeldung", title: c.name, ok: "Speichern",
+      html: `<p class="small muted">Teilnehmende scannen diesen QR-Code mit dem Handy, bekommen automatisch einen persönlichen Code und werden diesem Kurs zugeordnet. Du musst keine Codes vorab erzeugen oder verteilen.</p>
+        <div class="row" style="align-items:flex-start;gap:22px"><div class="qrbox">${q.createSvgTag(5, 0)}</div>
+          <div style="flex:1;min-width:240px"><label class="check" style="margin-bottom:12px"><input type="checkbox" id="jo" ${c.join_open ? "checked" : ""}> Selbstanmeldung für diesen Kurs geöffnet</label>
+            <label class="field" style="max-width:220px"><span>Höchstzahl Teilnehmende</span><input id="jm" type="number" min="1" max="500" value="${c.join_max}"></label>
+            <p class="small muted">Aktuell ${nIn(c)} Teilnehmende in diesem Kurs.</p>
+            <div class="row"><button type="button" class="btn ghost small" id="jl">Link kopieren</button><button type="button" class="btn ghost small" id="jp">Aushang drucken</button></div></div></div>
+        <div class="notice small" style="margin-top:14px">Wer den QR-Code hat, kann sich anmelden. Öffne die Anmeldung daher nur rund um den Kursbeginn und schließe sie danach wieder. Die Höchstzahl begrenzt die Anmeldungen zusätzlich.</div>`,
+      onOpen: (b) => {
+        b.querySelector("#jl").onclick = () => { navigator.clipboard.writeText(joinUrl(c)); toast("Anmeldelink kopiert"); };
+        b.querySelector("#jp").onclick = () => {
+          const w = window.open("", "_blank");
+          w.document.write(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Anmeldung ${esc(c.name)}</title><link rel="stylesheet" href="${new URL("style.css", location.href)}"><style>
+            body{background:#fff;color:#1F2A30;padding:48px;text-align:center} .e{font:500 13px 'IBM Plex Mono';letter-spacing:.12em;text-transform:uppercase;color:#768692} h1{font-size:44px;margin:14px 0 6px} h2{font-size:26px;color:#4A5860;margin-bottom:28px}
+            .q svg{width:340px;height:340px} ol{display:inline-block;text-align:left;font-size:18px;line-height:1.7;margin-top:26px} .s{font-size:13px;color:#768692;margin-top:26px}</style></head><body>
+            <div class="e">● Learning Traces · Anmeldung zur Studie</div><h1>${esc(S.study.title)}</h1><h2>${esc(c.name)}</h2><div class="q">${q.createSvgTag(8, 0)}</div>
+            <ol><li>QR-Code mit der Handykamera scannen</li><li>„Teilnahme starten“ antippen und den persönlichen Code notieren</li><li>Studieninformation lesen und einwilligen</li><li>App zum Home-Bildschirm hinzufügen und Erinnerungen erlauben</li></ol>
+            <p class="s">Die Teilnahme ist freiwillig und pseudonym.</p><script>setTimeout(()=>print(),400)<\/script></body></html>`);
+          w.document.close();
+        };
+      },
+      onOk: async (b) => { must(await sb.from("esm_cohorts").update({ join_open: b.querySelector("#jo").checked, join_max: Math.min(500, Math.max(1, +val(b, "#jm") || 60)) }).eq("id", c.id)); await loadStudyMeta(); cohorts(); } });
+  };
   document.getElementById("add").onclick = () => edit(null);
-  M().querySelectorAll("tr[data-id] button").forEach((b) => b.onclick = () => edit(S.cohorts.find((c) => c.id === b.closest("tr").dataset.id)));
+  M().querySelectorAll("tr[data-id] button").forEach((b) => b.onclick = () => { const c = S.cohorts.find((x) => x.id === b.closest("tr").dataset.id); b.dataset.a === "qr" ? qrDlg(c) : edit(c); });
 }
 
 // ---------- 04 Abfragen ----------
