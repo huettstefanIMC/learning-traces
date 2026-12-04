@@ -9,19 +9,20 @@
 <link rel="stylesheet" href="style.css">
 <style>
   body { min-height: 100vh; }
+  h1 em, h2 em, h3 em { color: inherit; }
   .shell { display: grid; grid-template-columns: 268px 1fr; min-height: 100vh; }
   aside { border-right: 1px solid var(--line); padding: 24px 14px; position: sticky; top: 0; height: 100vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; background: var(--bg); }
-  .brand { display: flex; align-items: center; gap: 10px; font: 500 13px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 13px var(--sans); }
   .brand svg { width: 28px; height: 28px; }
   nav button { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; background: none; border: 0; padding: 9px 12px; border-radius: 8px; font: 500 14px var(--sans); color: var(--ink-2); cursor: pointer; }
-  nav button .n { font: 500 11px var(--mono); color: var(--muted); width: 20px; }
+  nav button .n { display: none; }
   nav button.on { background: var(--surface); color: var(--ink); box-shadow: inset 3px 0 0 var(--ac); }
   nav button:disabled { opacity: .4; cursor: default; }
   .ng-setup, .area-setup { --ac: #5B8FA8; --ac-soft: color-mix(in srgb, #5B8FA8 14%, transparent); }
   .ng-run, .area-run { --ac: var(--orange); --ac-soft: color-mix(in srgb, var(--orange) 14%, transparent); }
   .navgroup { border: 1px solid var(--line); border-radius: 14px; padding: 10px 8px 8px; background: color-mix(in srgb, var(--surface) 45%, transparent); }
   .navgroup.cur { border-color: var(--ac); }
-  .ng-head { display: flex; align-items: center; gap: 8px; font: 600 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink); padding: 2px 8px 8px; }
+  .ng-head { display: flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--ink); padding: 2px 8px 8px; }
   .ng-head i, .areabar i { width: 10px; height: 10px; border-radius: 3px; background: var(--ac); flex: none; }
   .ng-run .ng-head i, .area-run .areabar i { border-radius: 50%; }
   .ng-new { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 6px; padding: 9px 12px; border-radius: 10px; border: 1px dashed var(--ac); background: var(--ac-soft); color: var(--ink); font: 600 13px var(--sans); cursor: pointer; text-align: left; }
@@ -29,16 +30,16 @@
   .ng-new.on { border-style: solid; }
   .content { min-width: 0; }
   .areabar { display: flex; align-items: center; gap: 12px; padding: 14px 40px; border-bottom: 1px solid var(--line); background: var(--ac-soft); border-top: 3px solid var(--ac); }
-  .areabar b { font: 600 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; margin-right: 12px; }
+  .areabar b { font: 600 13px var(--sans); margin-right: 12px; }
   .areabar div { flex: 1; } .areabar div span { font-size: 13px; color: var(--ink-2); }
   main { padding: 32px 40px 80px; max-width: 1240px; width: 100%; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
   .grid { display: grid; gap: 14px; }
   .g4 { grid-template-columns: repeat(4, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g3 > .card:nth-child(4) { grid-column: span 3; } .g2 { grid-template-columns: repeat(2, 1fr); }
   .kpi b { display: block; font: 500 36px var(--serif); margin-top: 6px; }
-  .kpi span { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .kpi span { font: 600 13px var(--sans); color: var(--muted); }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th { text-align: left; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 10px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { text-align: left; font: 600 13px var(--sans); color: var(--muted); padding: 10px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   tr:hover td { background: color-mix(in srgb, var(--surface) 60%, transparent); }
   .tbl { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; }
@@ -53,13 +54,13 @@
   .wz-steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
   .wz-steps button { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px 7px 7px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: 500 13px var(--sans); cursor: pointer; }
   .wz-steps button:disabled { cursor: default; opacity: .6; }
-  .wz-steps button b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 500 11px var(--mono); background: var(--slate-soft); color: var(--ink-2); }
+  .wz-steps button b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 600 13px var(--sans); background: var(--slate-soft); color: var(--ink-2); }
   .wz-steps button.done { color: var(--ink); } .wz-steps button.done b { background: var(--ok-soft); color: var(--ok); }
   .wz-steps button.on { color: var(--ink); border-color: var(--orange); background: var(--surface); } .wz-steps button.on b { background: var(--orange); color: #1F2A30; }
   .wz .row { margin-bottom: 12px; align-items: flex-end; }
   .qrbox { background: #fff; padding: 12px; border-radius: 12px; line-height: 0; } .qrbox svg { width: 210px; height: 210px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--orange-soft); color: var(--orange-ink); font: 500 13px var(--mono); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--orange-soft); color: var(--orange-ink); font: 600 13px var(--sans); }
   .chip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 12px; padding: 2px 4px; }
   .wz-choice { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
   .wz-choice label { border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; background: var(--bg); display: block; }
@@ -69,7 +70,7 @@
   .sub { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 18px 20px; margin-bottom: 12px; }
   .sub .ans { padding: 10px 0; border-top: 1px dashed var(--line); }
   .sub .ans:first-of-type { border-top: 0; }
-  .qlabel { font: 500 12px var(--mono); color: var(--muted); margin-bottom: 4px; }
+  .qlabel { font: 600 13px var(--sans); color: var(--muted); margin-bottom: 4px; }
   .check { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
   .check input { width: auto; }
   .login { max-width: 420px; margin: 12vh auto; padding: 0 20px; }
@@ -173,7 +174,7 @@ async function loadStudyMeta() {
 function render() {
   $app.innerHTML = `<div class="shell">
     <aside>
-      <div class="brand"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3"/><circle cx="16" cy="16" r="3.2" fill="#FF9E1B"/></svg>Learning Traces</div>
+      <div class="brand"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3"/><circle cx="16" cy="16" r="3.2" fill="#F2AD73"/></svg>Learning Traces</div>
       <label class="field" style="margin:0"><span>Aktuelle Studie</span><select id="studySel" ${S.studies.length ? "" : "disabled"}>${S.studies.map((s) => `<option value="${s.id}" ${s.id === S.study?.id ? "selected" : ""}>${esc(s.title)}</option>`).join("") || "<option>noch keine Studie</option>"}</select></label>
       ${AREAS.map((a) => `<div class="navgroup ng-${a.key} ${areaOf(S.tab).key === a.key ? "cur" : ""}">
         <div class="ng-head"><i></i>${a.label}</div>
@@ -302,13 +303,13 @@ function printInvites(list) {
   const w = window.open("", "_blank");
   const cards = list.map((p) => {
     const q = qrcode(0, "M"); q.addData(appUrl() + "?code=" + p.code); q.make();
-    return `<div class="c"><div class="e">● ${esc(S.study.title)}</div><h2>Dein Zugang zu <em>Learning Traces</em></h2><p class="m" style="margin:-6px 0 12px;color:#B86A00">Tracking qualitative Learning Experiences</p>
+    return `<div class="c"><div class="e">${esc(S.study.title)}</div><h2>Dein Zugang zu <em>Learning Traces</em></h2><p class="m" style="margin:-6px 0 12px;color:#A8571A">Tracking qualitative Learning Experiences</p>
       <div class="flex"><div>${q.createSvgTag(4, 0)}</div><div><p>QR-Code mit dem Handy scannen <b>oder</b> öffnen:</p><p class="m">${esc(appUrl())}</p><p>Dein persönlicher Code:</p><div class="code">${esc(p.code)}</div></div></div>
       <p class="s">iPhone: In Safari auf „Teilen“ → „Zum Home-Bildschirm“, dann über das Symbol öffnen und Erinnerungen erlauben. Android: Menü → „App installieren“. Bitte den Code nicht weitergeben.</p></div>`;
   }).join("");
   w.document.write(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Einladungen</title><link rel="stylesheet" href="${new URL("style.css", location.href)}"><style>
-    body{background:#fff;color:#1F2A30;padding:20px} .c{border:1px solid #E4DED4;border-radius:14px;padding:22px;margin-bottom:18px;page-break-inside:avoid} .e{font:500 11px 'IBM Plex Mono';letter-spacing:.1em;text-transform:uppercase;color:#768692}
-    .e{color:#768692} .flex{display:flex;gap:22px;align-items:center} .flex svg{width:150px;height:150px} .code{font:500 30px 'IBM Plex Mono';letter-spacing:.2em} .m{font:500 13px 'IBM Plex Mono'} .s{font-size:12px;color:#4A5860;margin:12px 0 0}
+    body{background:#fff;color:#1F2A30;padding:20px} .c{border:1px solid #E4DED4;border-radius:14px;padding:22px;margin-bottom:18px;page-break-inside:avoid} .e{font:600 13px Inter,sans-serif;color:#4A5860}
+    .e{color:#5F6D77} .flex{display:flex;gap:22px;align-items:center} .flex svg{width:150px;height:150px} .code{font:500 30px 'IBM Plex Mono';letter-spacing:.2em} .m{font:500 14px Inter,sans-serif} .s{font-size:12px;color:#4A5860;margin:12px 0 0}
     @media print{.c{break-inside:avoid}}</style></head><body>${cards}<script>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();
 }
@@ -400,9 +401,9 @@ async function cohorts() {
         b.querySelector("#jp").onclick = () => {
           const w = window.open("", "_blank");
           w.document.write(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Anmeldung ${esc(c.name)}</title><link rel="stylesheet" href="${new URL("style.css", location.href)}"><style>
-            body{background:#fff;color:#1F2A30;padding:48px;text-align:center} .e{font:500 13px 'IBM Plex Mono';letter-spacing:.12em;text-transform:uppercase;color:#768692} h1{font-size:44px;margin:14px 0 6px} h2{font-size:26px;color:#4A5860;margin-bottom:28px}
-            .q svg{width:340px;height:340px} ol{display:inline-block;text-align:left;font-size:18px;line-height:1.7;margin-top:26px} .s{font-size:13px;color:#768692;margin-top:26px}</style></head><body>
-            <div class="e">● Learning Traces · Anmeldung zur Studie</div><h1>${esc(S.study.title)}</h1><h2>${esc(c.name)}</h2><div class="q">${q.createSvgTag(8, 0)}</div>
+            body{background:#fff;color:#1F2A30;padding:48px;text-align:center} .e{font:600 15px Inter,sans-serif;color:#4A5860} h1{font-size:44px;margin:14px 0 6px} h2{font-size:26px;color:#4A5860;margin-bottom:28px}
+            .q svg{width:340px;height:340px} ol{display:inline-block;text-align:left;font-size:18px;line-height:1.7;margin-top:26px} .s{font-size:13px;color:#5F6D77;margin-top:26px}</style></head><body>
+            <div class="e">Learning Traces · Anmeldung zur Studie</div><h1>${esc(S.study.title)}</h1><h2>${esc(c.name)}</h2><div class="q">${q.createSvgTag(8, 0)}</div>
             <ol><li>QR-Code mit der Handykamera scannen</li><li>„Teilnahme starten“ antippen und den persönlichen Code notieren</li><li>Studieninformation lesen und einwilligen</li><li>App zum Home-Bildschirm hinzufügen und Erinnerungen erlauben</li></ol>
             <p class="s">Die Teilnahme ist freiwillig. Dein Name wird nicht erfasst.</p><script>setTimeout(()=>print(),400)<\/script></body></html>`);
           w.document.close();
