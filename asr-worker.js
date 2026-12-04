@@ -21,6 +21,7 @@ async function load(modelId, key) {
   const big = key === "turbo";
   const tries = [];
   if (adapter) {
+    if (f16) tries.push({ device: "webgpu", dtype: { encoder_model: "fp16", decoder_model_merged: "fp16" } });
     if (big && f16) tries.push({ device: "webgpu", dtype: { encoder_model: "fp16", decoder_model_merged: "q4" } });
     tries.push({ device: "webgpu", dtype: { encoder_model: "fp32", decoder_model_merged: big ? "q4" : "fp32" } });
     if (big) tries.push({ device: "webgpu", dtype: { encoder_model: "fp32", decoder_model_merged: "fp32" } });
@@ -31,7 +32,7 @@ async function load(modelId, key) {
     try {
       say(`Starte Modell (${opt.device === "webgpu" ? "Grafikkarte" : "Prozessor"}) …`);
       pipe = await pipeline("automatic-speech-recognition", modelId, { ...opt, progress_callback });
-      loadedKey = key; device = opt.device;
+      loadedKey = key; device = opt.device; self.__dtype = JSON.stringify(opt.dtype);
       if (errors.length) self.postMessage({ type: "warn", text: errors.join(" | ") });
       return;
     } catch (e) {
@@ -50,7 +51,7 @@ self.onmessage = async (ev) => {
     if (m.lang && m.lang !== "auto") opt.language = m.lang;
     const t0 = Date.now();
     const out = await pipe(m.samples, opt);
-    self.postMessage({ type: "done", id: m.id, text: out.text || "", chunks: out.chunks || [], device, ms: Date.now() - t0 });
+    self.postMessage({ type: "done", id: m.id, text: out.text || "", chunks: out.chunks || [], device, dtype: self.__dtype, ms: Date.now() - t0 });
   } catch (e) {
     self.postMessage({ type: "error", id: m.id, text: String(e?.message || e).slice(0, 600) });
   }

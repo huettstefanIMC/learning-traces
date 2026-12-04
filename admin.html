@@ -556,13 +556,13 @@ const ASR_MODELS = {
 };
 const ASR = { worker: null, busy: false, device: null, warn: null };
 function asrRun(samples, pref, say) {
-  if (!ASR.worker) ASR.worker = new Worker("asr-worker.js?v=2", { type: "module" });
+  if (!ASR.worker) ASR.worker = new Worker("asr-worker.js?v=3", { type: "module" });
   return new Promise((resolve, reject) => {
     ASR.worker.onmessage = (ev) => {
       const m = ev.data;
       if (m.type === "status") say(m.text);
       else if (m.type === "warn") { ASR.warn = m.text; console.warn("ASR", m.text); }
-      else if (m.type === "done") { ASR.device = m.device; resolve(m); }
+      else if (m.type === "done") { ASR.device = m.device; ASR.dtype = m.dtype; ASR.ms = m.ms; resolve(m); }
       else if (m.type === "error") reject(new Error(m.text));
     };
     ASR.worker.onerror = (e) => { ASR.worker = null; reject(new Error("Transkriptionsmodul konnte nicht geladen werden: " + (e.message || "unbekannter Fehler"))); };
