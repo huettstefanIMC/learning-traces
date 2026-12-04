@@ -9,7 +9,6 @@
 <link rel="stylesheet" href="style.css">
 <style>
   body { min-height: 100vh; }
-  h1 em, h2 em, h3 em { color: inherit; }
   .shell { display: grid; grid-template-columns: 268px 1fr; min-height: 100vh; }
   aside { border-right: 1px solid var(--line); padding: 24px 14px; position: sticky; top: 0; height: 100vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; background: var(--bg); }
   .brand { display: flex; align-items: center; gap: 10px; font: 600 13px var(--sans); }
@@ -29,6 +28,12 @@
   .ng-new span { width: 18px; height: 18px; border-radius: 50%; background: var(--ac); color: #fff; display: grid; place-items: center; font: 600 13px/1 var(--sans); flex: none; }
   .ng-new.on { border-style: solid; }
   .content { min-width: 0; }
+  .content { position: relative; } main { position: relative; z-index: 1; }
+  .bgmark { position: fixed; right: -6px; bottom: -6px; transform: scaleY(-1); width: 300px; height: 406px; pointer-events: none; z-index: 0; -webkit-mask-image: linear-gradient(#000 35%, transparent 92%); mask-image: linear-gradient(#000 35%, transparent 92%); }
+  .bgmark.fix { top: -8px; bottom: auto; right: -10px; transform: none; }
+  .btn { white-space: nowrap; }
+  .kpi { border-top: 3px solid var(--orange); }
+  @media print { .bgmark { display: none; } }
   .areabar { display: flex; align-items: center; gap: 12px; padding: 14px 40px; border-bottom: 1px solid var(--line); background: var(--ac-soft); border-top: 3px solid var(--ac); }
   .areabar b { font: 600 13px var(--sans); margin-right: 12px; }
   .areabar div { flex: 1; } .areabar div span { font-size: 13px; color: var(--ink-2); }
@@ -136,7 +141,7 @@ async function boot() {
   render();
 }
 function showLogin(msg) {
-  $app.innerHTML = `<div class="login">
+  $app.innerHTML = `<svg class="bgmark fix" viewBox="0 0 340 460" aria-hidden="true"><path d="M335 -10 C 250 40, 345 110, 250 150 S 110 170, 150 255 S 275 340, 205 460" fill="none" stroke="#F3C7A0" stroke-width="2.4" stroke-linecap="round"/><path d="M345 60 C 300 95, 330 150, 285 185 S 215 215, 235 275" fill="none" stroke="#F3C7A0" stroke-width="1.4" stroke-linecap="round" opacity=".8"/><circle cx="250" cy="150" r="9" fill="#F2AD73"/><circle cx="150" cy="255" r="5.5" fill="var(--bg)" stroke="#F3C7A0" stroke-width="1.8"/><circle cx="285" cy="185" r="3.5" fill="var(--bg)" stroke="#F3C7A0" stroke-width="1.4"/></svg><div class="login">
     <div class="eyebrow">Forschungsbereich</div><h1>Learning <em>Traces</em></h1>
     <p class="mono small" style="margin:-4px 0 18px;color:var(--orange-ink);letter-spacing:.04em">Tracking qualitative Learning Experiences</p>
     <p class="muted">Anmeldung mit deinem Supabase-Konto.</p>
@@ -185,7 +190,7 @@ function render() {
     <div class="content area-${areaOf(S.tab).key}">
       <div class="areabar"><i></i><div><b>${areaOf(S.tab).label}</b><span>${areaOf(S.tab).hint}</span></div>
         ${S.study && S.tab !== "wizard" ? `<span class="pill ${S.study.active ? "ok" : "err"}">${esc(S.study.title)} · ${S.study.active ? "aktiv" : "inaktiv"}</span>` : ""}</div>
-    <main id="main"></main></div></div>`;
+    <svg class="bgmark" viewBox="0 0 340 460" aria-hidden="true"><path d="M335 -10 C 250 40, 345 110, 250 150 S 110 170, 150 255 S 275 340, 205 460" fill="none" stroke="#F3C7A0" stroke-width="2.4" stroke-linecap="round"/><path d="M345 60 C 300 95, 330 150, 285 185 S 215 215, 235 275" fill="none" stroke="#F3C7A0" stroke-width="1.4" stroke-linecap="round" opacity=".8"/><circle cx="250" cy="150" r="9" fill="#F2AD73"/><circle cx="150" cy="255" r="5.5" fill="var(--bg)" stroke="#F3C7A0" stroke-width="1.8"/><circle cx="285" cy="185" r="3.5" fill="var(--bg)" stroke="#F3C7A0" stroke-width="1.4"/></svg><main id="main"></main></div></div>`;
   document.getElementById("studySel").onchange = async (e) => {
     S.study = S.studies.find((s) => s.id === e.target.value); localStorage.setItem("ls_study", S.study.id);
     await loadStudyMeta(); render();
@@ -417,7 +422,7 @@ async function cohorts() {
 
 // ---------- 04 Abfragen ----------
 function prompts() {
-  M().innerHTML = head(S.study.title, "<em>Abfragen</em>", `<button class="btn primary" id="add">Abfrage anlegen</button>`) + `
+  M().innerHTML = head(S.study.title, "Ab<em>fragen</em>", `<button class="btn primary" id="add">Abfrage anlegen</button>`) + `
     <div class="grid g2">${S.prompts.map((p, i) => `<div class="card" data-id="${p.id}"><span class="num">${String(i + 1).padStart(2, "0")}</span>
       <div class="eyebrow">${esc(p.phase || "ohne Phase")}</div><h3>${esc(p.title)}</h3>
       <p class="small muted">${p.questions.map((q) => `${QTYPES[q.type] || q.type}`).join(" · ") || "keine Fragen"}</p>
@@ -587,7 +592,7 @@ async function schedule() {
 async function responses() {
   const parts = must(await sb.from("esm_participants").select("id, code, label").eq("study_id", S.study.id).order("code"));
   const f = S.rf || (S.rf = { p: "", pr: "", from: "", to: "" });
-  M().innerHTML = head(S.study.title, "<em>Antworten</em>") + `
+  M().innerHTML = head(S.study.title, "Ant<em>worten</em>") + `
     <div class="row noprint" style="margin-bottom:18px">
       <label class="field"><span>Teilnehmer:in</span><select id="fp"><option value="">alle</option>${parts.map((p) => `<option value="${p.id}" ${f.p === p.id ? "selected" : ""}>${esc(p.code)}</option>`).join("")}</select></label>
       <label class="field"><span>Abfrage</span><select id="fpr"><option value="">alle</option>${S.prompts.map((p) => `<option value="${p.id}" ${f.pr === p.id ? "selected" : ""}>${esc(p.title)}</option>`).join("")}</select></label>
@@ -640,7 +645,7 @@ async function responses() {
 
 // ---------- 07 Export ----------
 function exportTab() {
-  M().innerHTML = head(S.study.title, "<em>Export</em>") + `
+  M().innerHTML = head(S.study.title, "Ex<em>port</em>") + `
     <div class="grid g3">
       <div class="card"><span class="num">01</span><h3>Antworten <em>CSV</em></h3><p class="small muted">Langformat: eine Zeile pro Antwort, inkl. Code, Kohorte, Abfrage, Phase, Zeitpunkt, Text/Skalenwert, Audiodatei und Transkript. Öffnet direkt in Excel/SPSS/MAXQDA.</p><button class="btn primary" id="e1">CSV herunterladen</button></div>
       <div class="card"><span class="num">02</span><h3>Compliance <em>CSV</em></h3><p class="small muted">Alle geplanten Zustellungen mit Fälligkeit, Benachrichtigung, Erinnerung und Beantwortung – für Rücklauf- und Drop-out-Analysen.</p><button class="btn primary" id="e2">CSV herunterladen</button></div>
@@ -755,12 +760,12 @@ async function asrTranscribeRow(r, say) {
   } finally { ASR.busy = false; }
 }
 async function transcribeTab() {
-  M().innerHTML = head(S.study.title, "<em>Transkription</em>") + `<p class="muted">Lade …</p>`;
+  M().innerHTML = head(S.study.title, "Trans<em>kription</em>") + `<p class="muted">Lade …</p>`;
   const rows = must(await sb.from("esm_responses").select("id, audio_path, audio_seconds, transcript, transcript_checked, created_at, esm_participants!inner(code, study_id)").eq("esm_participants.study_id", S.study.id).not("audio_path", "is", null).order("created_at"));
   const open = rows.filter((r) => !r.transcript), done = rows.filter((r) => r.transcript), pref = asrPrefs();
   const deletable = rows.filter((r) => r.transcript && r.transcript_checked);
   const { count: nDeleted } = await sb.from("esm_responses").select("id, esm_participants!inner(study_id)", { count: "exact", head: true }).eq("esm_participants.study_id", S.study.id).not("audio_deleted_at", "is", null);
-  M().innerHTML = head(S.study.title, "<em>Transkription</em>") + `
+  M().innerHTML = head(S.study.title, "Trans<em>kription</em>") + `
     <div class="grid g4">
       <div class="card kpi"><span>Audios gesamt</span><b>${rows.length}</b></div>
       <div class="card kpi"><span>Offen</span><b>${open.length}</b><span>${Math.round(open.reduce((a, r) => a + (+r.audio_seconds || 0), 0) / 60)} min</span></div>
