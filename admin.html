@@ -331,17 +331,28 @@ function daysEditor(box, initial) {
 const ANCHORS = { course_day: "An jedem Kurstag", course_end: "Nach Kursende (Tage nach dem letzten Kurstag)", start: "Ab Studienstart (Tage ab Start)", fixed: "Festes Datum" };
 
 // ---------- Kohorten (Kurse) ----------
-function cohorts() {
+async function cohorts() {
+  const scheds = must(await sb.from("esm_schedules").select("*").eq("study_id", S.study.id).order("created_at"));
+  const ovs = scheds.length ? must(await sb.from("esm_schedule_overrides").select("*").in("schedule_id", scheds.map((x) => x.id))) : [];
+  const prT = Object.fromEntries(S.prompts.map((p) => [p.id, p.title]));
+  const stdTime = (x) => x.time_to ? `${x.time_from.slice(0, 5)}–${x.time_to.slice(0, 5)}` : x.time_from.slice(0, 5);
+  const whenTxt = (x) => x.anchor === "fixed" ? d8(x.fire_date) : x.anchor === "course_day" ? "jeder Kurstag" : x.anchor === "course_end" ? `${x.day_offset} Tage nach Kursende` : `Tag ${x.day_offset} ab Start`;
   M().innerHTML = head(S.study.title, "Kurse & <em>Kohorten</em>", `<button class="btn primary" id="add">Kohorte anlegen</button>`) + `
-    <p class="small muted">Versetzter Studieneinstieg: Jeder Kurs ist eine Kohorte mit eigenen Kurstagen. Zeitplaneinträge „an jedem Kurstag“ und „nach Kursende“ werden für jede Kohorte aus ihren Kurstagen berechnet. Startet ein neuer Kurs, legst du nur eine neue Kohorte mit ihren Kurstagen an – der Zeitplan gilt automatisch.</p>
-    <div class="tbl"><table><thead><tr><th>Name</th><th>Kurstage</th><th>Kursende</th><th>Studienstart</th><th></th></tr></thead><tbody>
-    ${S.cohorts.map((c) => { const cd = c.course_days || []; return `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${cd.length ? cd.map((d) => d8(d)).join(" · ") : '<span class="muted">–</span>'}</td><td>${cd.length ? d8(cd[cd.length - 1]) : "–"}</td><td>${d8(c.start_date)}</td><td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="5" class="muted">Noch keine Kohorten.</td></tr>`}
+    <p class="small muted">Versetzter Studieneinstieg: Jeder Kurs ist eine Kohorte mit eigenen Kurstagen und – wenn nötig – eigenen Triggerzeiten. Der Zeitplan gilt für alle Kohorten; pro Kurs kannst du die Uhrzeiten einzelner Einträge abweichend einstellen, zum Beispiel wenn ein Kurs früher endet.</p>
+    <div class="tbl"><table><thead><tr><th>Name</th><th>Kurstage</th><th>Kursende</th><th>Studienstart</th><th>Triggerzeiten</th><th></th></tr></thead><tbody>
+    ${S.cohorts.map((c) => { const cd = c.course_days || []; return `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${cd.length ? cd.map((d) => d8(d)).join(" · ") : '<span class="muted">–</span>'}</td><td>${cd.length ? d8(cd[cd.length - 1]) : "–"}</td><td>${d8(c.start_date)}</td><td>${(() => { const n = ovs.filter((o) => o.cohort_id === c.id).length; return n ? `<span class="pill orange">${n} eigene</span>` : '<span class="muted">Standard</span>'; })()}</td><td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="6" class="muted">Noch keine Kohorten.</td></tr>`}
     </tbody></table></div>`;
   const edit = (c) => { let getDays; dialog({
     eyebrow: "Kohorte", title: c ? "Kohorte bearbeiten" : "Neue Kohorte",
     html: `<label class="field"><span>Name</span><input id="n" required value="${esc(c?.name || "")}" placeholder="z. B. Clinical Assessment Wien, Dezember 2026"></label>
       <label class="field" style="margin-bottom:6px"><span>Kurstage</span></label><div id="days" style="margin-bottom:16px"></div>
       <label class="field" style="max-width:320px"><span>Studienstart (leer = erster Kurstag)</span><input id="s" type="date" value="${c?.start_date && c.start_date !== (c.course_days || [])[0] ? c.start_date : ""}"></label>
+      <label class="field" style="margin-bottom:6px"><span>Eigene Triggerzeiten für diesen Kurs</span></label>
+      ${scheds.filter((x) => !x.cohort_id || x.cohort_id === c?.id).length ? `<div class="tbl" style="margin-bottom:16px"><table><thead><tr><th>Zeitplaneintrag</th><th>Wann</th><th>Standard</th><th>Eigene Uhrzeit</th><th>bis (optional)</th></tr></thead><tbody>
+        ${scheds.filter((x) => !x.cohort_id || x.cohort_id === c?.id).map((x) => { const o = c ? ovs.find((v) => v.schedule_id === x.id && v.cohort_id === c.id) : null;
+          return `<tr data-ov="${x.id}"><td>${esc(x.label || prT[x.prompt_id] || "Eintrag")}</td><td class="small">${whenTxt(x)}</td><td class="mono small">${stdTime(x)}</td>
+            <td><input type="time" class="ovF" value="${o ? o.time_from.slice(0, 5) : ""}" style="padding:7px 9px;max-width:130px"></td><td><input type="time" class="ovT" value="${o?.time_to ? o.time_to.slice(0, 5) : ""}" style="padding:7px 9px;max-width:130px"></td></tr>`; }).join("")}
+        </tbody></table></div><p class="small muted" style="margin-top:-8px">Leer lassen = Standardzeit aus dem Zeitplan. „bis“ ergibt eine zufällige Zeit im Fenster.</p>` : `<p class="small muted">Noch keine Zeitplaneinträge vorhanden. Lege zuerst den Zeitplan an, dann kannst du hier pro Kurs abweichende Uhrzeiten einstellen.</p>`}
       ${c ? `<button type="button" class="btn danger small" id="del">Kohorte löschen</button>` : ""}`,
     onOpen: (b) => {
       getDays = daysEditor(b.querySelector("#days"), c?.course_days);
@@ -350,14 +361,24 @@ function cohorts() {
     onOk: async (b) => {
       const days = getDays();
       const row = { name: val(b, "#n"), course_days: days, start_date: val(b, "#s") || days[0] || null, study_id: S.study.id };
+      const want = [...b.querySelectorAll("tr[data-ov]")].map((tr) => ({ schedule_id: tr.dataset.ov, time_from: tr.querySelector(".ovF").value, time_to: tr.querySelector(".ovT").value || null }));
+      if (want.some((o) => !o.time_from && o.time_to)) { toast("Bitte bei „bis“ auch die eigene Uhrzeit angeben"); return false; }
+      let id = c?.id, changed = false;
       if (c) {
         must(await sb.from("esm_cohorts").update(row).eq("id", c.id));
-        if (row.start_date !== c.start_date || JSON.stringify(days) !== JSON.stringify(c.course_days || [])) {
-          // Noch nicht versendete Abfragen der Kohorte neu berechnen
-          const ids = must(await sb.from("esm_participants").select("id").eq("cohort_id", c.id)).map((p) => p.id);
-          if (ids.length) await sb.from("esm_deliveries").delete().in("participant_id", ids).is("completed_at", null).is("notified_at", null);
-        }
-      } else must(await sb.from("esm_cohorts").insert(row));
+        changed = row.start_date !== c.start_date || JSON.stringify(days) !== JSON.stringify(c.course_days || []);
+      } else id = must(await sb.from("esm_cohorts").insert(row).select().single()).id;
+      // Eigene Triggerzeiten speichern bzw. entfernen
+      for (const o of want) {
+        const old = ovs.find((v) => v.schedule_id === o.schedule_id && v.cohort_id === id);
+        if (o.time_from && (!old || old.time_from.slice(0, 5) !== o.time_from || (old.time_to || "").slice(0, 5) !== (o.time_to || ""))) { must(await sb.from("esm_schedule_overrides").upsert({ schedule_id: o.schedule_id, cohort_id: id, time_from: o.time_from, time_to: o.time_to }, { onConflict: "schedule_id,cohort_id" })); changed = true; }
+        if (!o.time_from && old) { must(await sb.from("esm_schedule_overrides").delete().eq("id", old.id)); changed = true; }
+      }
+      if (c && changed) {
+        // Noch nicht versendete Abfragen der Kohorte neu berechnen
+        const ids = must(await sb.from("esm_participants").select("id").eq("cohort_id", id)).map((p) => p.id);
+        if (ids.length) await sb.from("esm_deliveries").delete().in("participant_id", ids).is("completed_at", null).is("notified_at", null);
+      }
       const n = must(await sb.rpc("esm_generate_deliveries")); toast(`Gespeichert · ${n} Zustellungen geplant`); await loadStudyMeta(); cohorts();
     },
   }); };
@@ -448,12 +469,14 @@ async function schedule() {
   const rank = { course_day: 0, course_end: 1, start: 2, fixed: 3 };
   list.sort((a, b) => rank[a.anchor] - rank[b.anchor] || (a.fire_date || "").localeCompare(b.fire_date || "") || (a.day_offset ?? 0) - (b.day_offset ?? 0) || a.time_from.localeCompare(b.time_from));
   const pr = Object.fromEntries(S.prompts.map((p) => [p.id, p])), co = Object.fromEntries(S.cohorts.map((c) => [c.id, c]));
+  const ovs = list.length ? must(await sb.from("esm_schedule_overrides").select("*").in("schedule_id", list.map((x) => x.id))) : [];
+  const ovNote = (s) => ovs.filter((o) => o.schedule_id === s.id).map((o) => `<div class="small muted" style="font-family:var(--sans)">${esc(co[o.cohort_id]?.name || "Kurs")}: ${o.time_from.slice(0, 5)}${o.time_to ? "–" + o.time_to.slice(0, 5) : ""}</div>`).join("");
   const when = (s) => s.anchor === "fixed" ? d8(s.fire_date) : s.anchor === "course_day" ? '<span class="pill orange">jeder Kurstag</span>' : s.anchor === "course_end" ? `${s.day_offset} Tage nach Kursende` : `Tag ${s.day_offset >= 0 ? "+" : ""}${s.day_offset} ab Start`;
   const time = (s) => s.time_to ? `${s.time_from.slice(0, 5)}–${s.time_to.slice(0, 5)} (zufällig)` : s.time_from.slice(0, 5);
   M().innerHTML = head(S.study.title, "<em>Zeit</em>plan", `<button class="btn ghost" id="regen">Zustellungen berechnen</button><button class="btn ghost" id="preset">Kursbegleitendes Schema …</button><button class="btn primary" id="add">Eintrag anlegen</button>`) + `
-    <p class="small muted">Der Zeitplan gilt für jede Kohorte und rechnet mit deren Kurstagen: „jeder Kurstag“ für die Kursphase, „nach Kursende“ für Post-Kurs-Phase und Follow-ups. Daneben gibt es feste Daten und Tage ab Studienstart. Zeiten in Europe/Vienna. Änderungen betreffen nur noch nicht versendete Abfragen.</p>
+    <p class="small muted">Der Zeitplan gilt für jede Kohorte und rechnet mit deren Kurstagen: „jeder Kurstag“ für die Kursphase, „nach Kursende“ für Post-Kurs-Phase und Follow-ups. Daneben gibt es feste Daten und Tage ab Studienstart. Abweichende Uhrzeiten für einzelne Kurse stellst du unter „Kurse & Kohorten“ ein. Zeiten in Europe/Vienna. Änderungen betreffen nur noch nicht versendete Abfragen.</p>
     <div class="tbl"><table><thead><tr><th>Bezeichnung</th><th>Abfrage</th><th>Gilt für</th><th>Wann</th><th>Uhrzeit</th><th>Wiederholung</th><th>Gültig</th><th>Erinnerung</th><th></th></tr></thead><tbody>
-    ${list.map((s) => `<tr data-id="${s.id}"><td>${esc(s.label || "")}</td><td>${esc(pr[s.prompt_id]?.title || "?")}</td><td>${esc(s.cohort_id ? co[s.cohort_id]?.name : "alle")}</td><td>${when(s)}</td><td class="mono small">${time(s)}</td>
+    ${list.map((s) => `<tr data-id="${s.id}"><td>${esc(s.label || "")}</td><td>${esc(pr[s.prompt_id]?.title || "?")}</td><td>${esc(s.cohort_id ? co[s.cohort_id]?.name : "alle")}</td><td>${when(s)}</td><td class="mono small">${time(s)}${ovNote(s)}</td>
       <td>${s.anchor === "course_day" ? "je Kurstag" : s.repeat_count > 1 ? `${s.repeat_count}× alle ${s.repeat_every} Tag(e)` : "einmalig"}</td><td>${Math.round(s.expires_minutes / 60)} h</td><td>${s.reminder_minutes ? `nach ${s.reminder_minutes} min` : "–"}</td>
       <td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Noch keine Zeitplaneinträge. Für ein kursbegleitendes Design: „Kursbegleitendes Schema …“.</td></tr>`}
     </tbody></table></div>
