@@ -554,29 +554,22 @@ const ASR_MODELS = {
   turbo: { id: "onnx-community/whisper-large-v3-turbo", name: "Whisper large-v3-turbo", label: "Hohe Qualität – Whisper large-v3-turbo (einmalig ca. 1 GB, braucht Grafikkarte/WebGPU)" },
   small: { id: "onnx-community/whisper-small", name: "Whisper small", label: "Kompatibel – Whisper small (einmalig ca. 250 MB, läuft überall, ungenauer)" },
 };
-const ASR = { pipe: null, key: null, busy: false };
-const asrPrefs = () => ({ model: localStorage.getItem("ls_asr_model") || (navigator.gpu ? "turbo" : "small"), lang: localStorage.getItem("ls_asr_lang") || "german" });
-async function asrLoad(key, say) {
-  if (ASR.pipe && ASR.key === key) return ASR.pipe;
-  say("Lade Transkriptionsmodul …");
-  const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1");
-  let adapter = null; try { adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null; } catch {}
-  const f16 = !!adapter?.features?.has("shader-f16");
-  const files = {};
-  const progress_callback = (p) => {
-    if (p.status === "progress" && p.total) { files[p.file] = [p.loaded, p.total]; const l = Object.values(files).reduce((a, x) => a + x[0], 0), t = Object.values(files).reduce((a, x) => a + x[1], 0); say(`Lade Sprachmodell (nur beim ersten Mal): ${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB`); }
-    else if (p.status === "ready") say("Modell bereit.");
-  };
-  const tries = adapter
-    ? [{ device: "webgpu", dtype: key === "turbo" ? { encoder_model: f16 ? "fp16" : "fp32", decoder_model_merged: "q4" } : { encoder_model: "fp32", decoder_model_merged: "q4" } }, { device: "wasm", dtype: "q8" }]
-    : [{ device: "wasm", dtype: "q8" }];
-  let lastErr;
-  for (const opt of tries) {
-    try { ASR.pipe = await T.pipeline("automatic-speech-recognition", ASR_MODELS[key].id, { ...opt, progress_callback }); ASR.key = key; ASR.device = opt.device; return ASR.pipe; }
-    catch (e) { console.warn("ASR-Start fehlgeschlagen", opt.device, e); lastErr = e; say(`Start mit ${opt.device} fehlgeschlagen, versuche Alternative …`); }
-  }
-  throw lastErr;
+const ASR = { worker: null, busy: false, device: null, warn: null };
+function asrRun(samples, pref, say) {
+  if (!ASR.worker) ASR.worker = new Worker("asr-worker.js?v=2", { type: "module" });
+  return new Promise((resolve, reject) => {
+    ASR.worker.onmessage = (ev) => {
+      const m = ev.data;
+      if (m.type === "status") say(m.text);
+      else if (m.type === "warn") { ASR.warn = m.text; console.warn("ASR", m.text); }
+      else if (m.type === "done") { ASR.device = m.device; resolve(m); }
+      else if (m.type === "error") reject(new Error(m.text));
+    };
+    ASR.worker.onerror = (e) => { ASR.worker = null; reject(new Error("Transkriptionsmodul konnte nicht geladen werden: " + (e.message || "unbekannter Fehler"))); };
+    ASR.worker.postMessage({ id: 1, samples, modelId: ASR_MODELS[pref.model].id, key: pref.model, lang: pref.lang }, [samples.buffer]);
+  });
 }
+const asrPrefs = () => ({ model: localStorage.getItem("ls_asr_model") || (navigator.gpu ? "turbo" : "small"), lang: localStorage.getItem("ls_asr_lang") || "german" });
 async function audioTo16k(blob) {
   const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
   try {
@@ -592,15 +585,12 @@ async function asrTranscribeRow(r, say) {
   ASR.busy = true;
   try {
     const pref = asrPrefs();
-    const pipe = await asrLoad(pref.model, say);
     say("Lade Audio …");
     const { data, error } = await sb.storage.from("esm-audio").download(r.audio_path);
     if (error) throw new Error("Audiodatei nicht abrufbar");
     let samples; try { samples = await audioTo16k(data); } catch { throw new Error("Audiodatei kann nicht gelesen werden"); }
-    say(`Transkribiere ${Math.round(samples.length / 16000)} s Audio (${ASR.device === "webgpu" ? "Grafikkarte" : "Prozessor, das dauert"}) …`);
-    const opt = { task: "transcribe", return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 };
-    if (pref.lang !== "auto") opt.language = pref.lang;
-    const out = await pipe(samples, opt);
+    samples = new Float32Array(samples);
+    const out = await asrRun(samples, pref, say);
     const segments = (out.chunks || []).map((c) => ({ s: c.timestamp?.[0] ?? null, e: c.timestamp?.[1] ?? null, t: (c.text || "").trim() })).filter((x) => x.t);
     const text = segments.length ? segments.map((x) => x.t).join("\n") : (out.text || "").trim();
     const model = `${ASR_MODELS[pref.model].name}, lokal`;
@@ -639,11 +629,11 @@ async function transcribeTab() {
     let ok = 0, fail = 0; const t0 = Date.now();
     for (let i = 0; i < open.length && !stop; i++) {
       const r = open[i], headLine = `${i + 1}/${open.length} · ${r.esm_participants.code} · ${r.created_at.slice(0, 10)}`;
-      try { await asrTranscribeRow(r, (m) => log.textContent = [...lines, `${headLine} · ${m}`].join("\n")); lines.push(`${headLine} · fertig`); ok++; }
+      try { const t1 = Date.now(); await asrTranscribeRow(r, (m) => log.textContent = [...lines, `${headLine} · ${m}`].join("\n")); lines.push(`${headLine} · fertig (${Math.round((Date.now() - t1) / 1000)} s für ${Math.round(+r.audio_seconds || 0)} s Audio)`); ok++; }
       catch (e) { console.error(e); lines.push(`${headLine} · FEHLER: ${e.message || e}`); fail++; }
       log.textContent = lines.join("\n");
     }
-    lines.push(`\n${ok} transkribiert, ${fail} Fehler, ${Math.round((Date.now() - t0) / 1000)} s.${stop ? " Gestoppt." : ""}`); log.textContent = lines.join("\n");
+    lines.push(`\n${ok} transkribiert, ${fail} Fehler, ${Math.round((Date.now() - t0) / 1000)} s, Rechenweg: ${ASR.device === "webgpu" ? "Grafikkarte" : "Prozessor"}.${stop ? " Gestoppt." : ""}${ASR.warn ? "\nHinweis: " + ASR.warn : ""}`); log.textContent = lines.join("\n");
     document.getElementById("stop").classList.add("hidden");
   };
 }
