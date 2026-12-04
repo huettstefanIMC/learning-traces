@@ -47,10 +47,32 @@ self.onmessage = async (ev) => {
   try {
     await load(m.modelId, m.key);
     say(`Transkribiere ${Math.round(m.samples.length / 16000)} s Audio (${device === "webgpu" ? "Grafikkarte" : "Prozessor, das dauert"}) …`);
-    const opt = { task: "transcribe", return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 };
+    // Fortlaufende Verarbeitung in 30-Sekunden-Fenstern: weiter ab dem Ende des letzten vollständigen Abschnitts
+    // (vermeidet doppelte oder abgeschnittene Passagen an den Fenstergrenzen)
+    const opt = { task: "transcribe", return_timestamps: true };
     if (m.lang && m.lang !== "auto") opt.language = m.lang;
-    const t0 = Date.now();
-    const out = await pipe(m.samples, opt);
+    const t0 = Date.now(), SR = 16000, WIN = 30 * SR, total = m.samples.length, chunks = [];
+    let offset = 0;
+    while (offset < total) {
+      const win = m.samples.subarray(offset, Math.min(total, offset + WIN));
+      const last = offset + WIN >= total;
+      if (win.length < SR * 0.3) break;
+      if (total > WIN) say(`Transkribiere … ${Math.round(offset / SR)} / ${Math.round(total / SR)} s (${device === "webgpu" ? "Grafikkarte" : "Prozessor"})`);
+      const r = await pipe(win, opt);
+      let cs = (r.chunks || []).filter((c) => (c.text || "").trim());
+      if (!cs.length && (r.text || "").trim()) cs = [{ text: r.text, timestamp: [0, win.length / SR] }];
+      let advance = win.length;
+      if (!last && cs.length >= 2) {
+        const cut = cs[cs.length - 1];
+        const end = cs[cs.length - 2].timestamp?.[1], start = cut.timestamp?.[0];
+        const at = start ?? end;
+        if (at != null && at >= 5) { cs = cs.slice(0, -1); advance = Math.round(at * SR); }
+      }
+      const base = offset / SR;
+      for (const c of cs) chunks.push({ text: c.text, timestamp: [c.timestamp?.[0] != null ? base + c.timestamp[0] : null, c.timestamp?.[1] != null ? base + c.timestamp[1] : null] });
+      offset += advance;
+    }
+    const out = { text: chunks.map((c) => c.text.trim()).join(" "), chunks };
     self.postMessage({ type: "done", id: m.id, text: out.text || "", chunks: out.chunks || [], device, dtype: self.__dtype, ms: Date.now() - t0 });
   } catch (e) {
     self.postMessage({ type: "error", id: m.id, text: String(e?.message || e).slice(0, 600) });
