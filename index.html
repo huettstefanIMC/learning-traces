@@ -51,6 +51,7 @@
   .consent-item input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: var(--orange); }
   .orbit { position: fixed; right: -120px; top: -120px; width: 340px; height: 340px; pointer-events: none; opacity: .55; z-index: -1; }
   .bgmark { position: fixed; right: -20px; top: -8px; width: 215px; height: 291px; pointer-events: none; z-index: -1; -webkit-mask-image: linear-gradient(#000 35%, transparent 92%); mask-image: linear-gradient(#000 35%, transparent 92%); }
+  .pvbar { position: sticky; top: 0; z-index: 5; background: var(--ink); color: var(--bg); font: 600 12px var(--sans); text-align: center; padding: 6px 10px; }
 </style>
 </head>
 <body>
@@ -71,7 +72,9 @@ const fmt = (iso) => new Date(iso).toLocaleString("de-AT", { weekday: "short", d
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 let state = null, view = "login";
-let code = localStorage.getItem("ls_code");
+// Vorschaumodus für den Forschungsbereich: keine Serveraufrufe, nichts wird gespeichert
+const PREVIEW = new URLSearchParams(location.search).has("preview");
+let code = PREVIEW ? null : localStorage.getItem("ls_code");
 
 const urlCode = new URLSearchParams(location.search).get("code");
 if (urlCode) { code = urlCode.toUpperCase(); localStorage.setItem("ls_code", code); history.replaceState(null, "", location.pathname); }
@@ -79,9 +82,10 @@ if (urlCode) { code = urlCode.toUpperCase(); localStorage.setItem("ls_code", cod
 const urlJoin = new URLSearchParams(location.search).get("k");
 if (urlJoin) history.replaceState(null, "", location.pathname);
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (!PREVIEW && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 async function api(body) {
+  if (PREVIEW) return body.action === "consent" ? { ...state, consent_required: false, consented_at: new Date().toISOString() } : {};
   const r = await fetch(C.API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || "Verbindung fehlgeschlagen");
@@ -111,6 +115,7 @@ function showLogin(msg) {
 }
 
 async function load() {
+  if (PREVIEW) return state ? showHome() : showLogin();
   $view.innerHTML = `<p class="muted">Lade …</p>`;
   try {
     state = await api({ action: "login", code });
@@ -123,6 +128,7 @@ async function load() {
 }
 
 async function pushStatus() {
+  if (PREVIEW) return "off";
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return isIOS && !standalone ? "ios-install" : "unsupported";
   if (Notification.permission === "denied") return "denied";
   const reg = await navigator.serviceWorker.ready;
@@ -137,6 +143,7 @@ function b64ToU8(b64) {
 }
 
 async function enablePush() {
+  if (PREVIEW) return;
   try {
     const perm = await Notification.requestPermission();
     if (perm !== "granted") throw new Error("Benachrichtigungen wurden nicht erlaubt.");
@@ -322,7 +329,7 @@ function showPrompt(prompt, deliveryId) {
   view = "prompt";
   const answers = {};   // question_id -> {value_text|value_num|blob,seconds}
   const draftKey = `ls_draft_${deliveryId || prompt.id}`;
-  const draft = JSON.parse(localStorage.getItem(draftKey) || "{}");
+  const draft = PREVIEW ? {} : JSON.parse(localStorage.getItem(draftKey) || "{}");
   window.scrollTo(0, 0);
   $view.innerHTML = `
     <div><button class="btn ghost small" id="back" type="button">← Zurück</button></div>
@@ -349,7 +356,7 @@ function showPrompt(prompt, deliveryId) {
       const ta = body.querySelector("textarea");
       ta.value = draft[q.id] || "";
       if (ta.value) answers[q.id] = { value_text: ta.value };
-      ta.oninput = () => { answers[q.id] = ta.value.trim() ? { value_text: ta.value } : undefined; draft[q.id] = ta.value; localStorage.setItem(draftKey, JSON.stringify(draft)); };
+      ta.oninput = () => { answers[q.id] = ta.value.trim() ? { value_text: ta.value } : undefined; draft[q.id] = ta.value; PREVIEW || localStorage.setItem(draftKey, JSON.stringify(draft)); };
     } else if (q.type === "scale") {
       const min = q.min ?? 1, max = q.max ?? 7;
       body.innerHTML = `<div class="scale">${Array.from({ length: max - min + 1 }, (_, k) => `<button type="button" data-v="${min + k}">${min + k}</button>`).join("")}</div>
@@ -390,6 +397,7 @@ function showPrompt(prompt, deliveryId) {
     fd.append("answers", JSON.stringify(list));
     const btn = document.getElementById("sendBtn"); btn.disabled = true; btn.textContent = "Wird gesendet …";
     try {
+      if (PREVIEW) { await new Promise((r) => setTimeout(r, 400)); return showThanks(); }
       const r = await fetch(C.API, { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "Senden fehlgeschlagen");
@@ -460,12 +468,27 @@ function showThanks() {
 }
 
 document.getElementById("logoutBtn").onclick = () => {
+  if (PREVIEW) return;
   if (!confirm("Abmelden? Du brauchst danach wieder deinen Code.")) return;
   localStorage.removeItem("ls_code"); code = null; state = null; showLogin();
 };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && state && view === "home") load(); });
+document.addEventListener("visibilitychange", () => { if (!PREVIEW && !document.hidden && state && view === "home") load(); });
 
-code ? load() : urlJoin ? showJoin(urlJoin) : showLogin();
+if (PREVIEW) {
+  document.body.insertAdjacentHTML("afterbegin", '<div class="pvbar">Vorschau · es wird nichts gespeichert</div>');
+  $view.innerHTML = '<p class="muted">Lade Vorschau …</p>';
+  addEventListener("message", (e) => {
+    if (e.origin !== location.origin || e.data?.type !== "lt-preview") return;
+    const d = e.data; state = d.state; code = "VORSCHAU";
+    if (d.view === "login") { state = null; code = null; showLogin(); }
+    else if (d.view === "code") showCode();
+    else if (d.view === "consent") showConsent();
+    else if (d.view === "prompt" && d.prompt) { document.getElementById("logoutBtn").classList.remove("hidden"); showPrompt(d.prompt, null); }
+    else if (d.view === "thanks") showThanks();
+    else showHome();
+  });
+  parent !== window && parent.postMessage({ type: "lt-preview-ready" }, location.origin);
+} else code ? load() : urlJoin ? showJoin(urlJoin) : showLogin();
 </script>
 </body>
 </html>
