@@ -19,7 +19,7 @@
   main { padding: 32px 40px 80px; max-width: 1240px; width: 100%; }
   .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
   .grid { display: grid; gap: 14px; }
-  .g4 { grid-template-columns: repeat(4, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g2 { grid-template-columns: repeat(2, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g3 > .card:nth-child(4) { grid-column: span 3; } .g2 { grid-template-columns: repeat(2, 1fr); }
   .kpi b { display: block; font: 500 36px var(--serif); margin-top: 6px; }
   .kpi span { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -69,7 +69,7 @@ const must = ({ data, error }) => { if (error) { toast("Fehler: " + error.messag
 const appUrl = () => localStorage.getItem("ls_app_url") || new URL("index.html", location.href).href.replace(/index\.html$/, "");
 
 let S = { study: null, studies: [], tab: "overview", cohorts: [], prompts: [] };
-const TABS = [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["cohorts", "Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"], ["responses", "Antworten"], ["export", "Export"], ["study", "Studie"]];
+const TABS = [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["cohorts", "Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"], ["responses", "Antworten"], ["transcribe", "Transkription"], ["export", "Export"], ["study", "Studie"]];
 const QTYPES = { audio: "Audio-Antwort", text: "Freitext", scale: "Skala", choice: "Einfachauswahl" };
 
 // ---------- Dialog-Helfer ----------
@@ -153,7 +153,7 @@ function render() {
   document.querySelectorAll("nav button").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
   document.getElementById("logout").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); S.user = null; showLogin(); };
   if (!S.study) { document.getElementById("main").innerHTML = `<h1>Erste <em>Studie</em> anlegen</h1><p class="muted">Lege eine Studie an, um Kohorten, Abfragen und Zeitpläne zu definieren.</p><button class="btn primary" id="ns">Studie anlegen</button>`; document.getElementById("ns").onclick = () => editStudy(null); return; }
-  ({ overview, participants, cohorts, prompts, schedule, responses, exportTab, study: studyTab })[S.tab === "export" ? "exportTab" : S.tab]();
+  ({ overview, participants, cohorts, prompts, schedule, responses, transcribe: transcribeTab, exportTab, study: studyTab })[S.tab === "export" ? "exportTab" : S.tab]();
 }
 const M = () => document.getElementById("main");
 const head = (eyebrow, title, actions = "") => `<div class="head"><div><div class="eyebrow">${esc(eyebrow)}</div><h1>${title}</h1></div><div class="row noprint">${actions}</div></div>`;
@@ -317,7 +317,8 @@ function editPrompt(p) {
         <label class="check"><input type="checkbox" data-k="required" ${q.required ? "checked" : ""}> Pflicht</label><span style="flex:1"></span>
         <button type="button" class="btn ghost small" data-m="up">↑</button><button type="button" class="btn ghost small" data-m="down">↓</button><button type="button" class="btn ghost small" data-m="del">✕</button></div>
       <label class="field" style="margin-top:10px"><span>Frage / Prompt</span><textarea data-k="label" style="min-height:64px">${esc(q.label)}</textarea></label>
-      <label class="field"><span>Hilfetext (optional)</span><input data-k="help" value="${esc(q.help || "")}"></label>
+      <div class="row"><label class="field"><span>Hilfetext (optional)</span><input data-k="help" value="${esc(q.help || "")}"></label>
+      <label class="field" style="max-width:240px"><span>Kurzname für MAXQDA-Code</span><input data-k="code" maxlength="40" placeholder="z. B. Lernerfahrung" value="${esc(q.code || "")}"></label></div>
       ${q.type === "scale" ? `<div class="row"><label class="field"><span>Min</span><input data-k="min" type="number" value="${q.min ?? 1}"></label><label class="field"><span>Max</span><input data-k="max" type="number" value="${q.max ?? 7}"></label><label class="field"><span>Label min</span><input data-k="min_label" value="${esc(q.min_label || "")}"></label><label class="field"><span>Label max</span><input data-k="max_label" value="${esc(q.max_label || "")}"></label></div>` : ""}
       ${q.type === "choice" ? `<label class="field"><span>Optionen (eine pro Zeile)</span><textarea data-k="options" style="min-height:80px">${esc((q.options || []).join("\n"))}</textarea></label>` : ""}
       ${q.type === "audio" ? `<label class="field"><span>Max. Aufnahmedauer (Minuten)</span><input data-k="max_minutes" type="number" min="1" max="30" value="${Math.round((q.max_seconds || 600) / 60)}"></label>` : ""}
@@ -448,7 +449,8 @@ async function responses() {
     return `<div class="sub"><div class="row" style="margin-bottom:10px"><span class="pill orange mono">${esc(h.esm_participants.code)}</span><b>${esc(h.esm_prompts?.title || "gelöschte Abfrage")}</b>${h.delivery_id ? "" : '<span class="pill">selbst gestartet</span>'}<span style="flex:1"></span><span class="small muted">${dt(h.created_at)}</span></div>
       ${g.map((r) => `<div class="ans"><div class="qlabel">${esc(r.question_label)}</div>
         ${r.audio_path ? `<div class="row"><button class="btn ghost small" data-play="${esc(r.audio_path)}">▶ Audio laden</button><span class="mono small muted">${r.audio_seconds ? Math.floor(r.audio_seconds / 60) + ":" + String(Math.round(r.audio_seconds % 60)).padStart(2, "0") + " min" : ""}</span><span class="aud"></span></div>
-          <label class="field" style="margin:10px 0 0"><span>Transkript</span><textarea data-tr="${r.id}" style="min-height:70px" placeholder="Transkript einfügen …">${esc(r.transcript || "")}</textarea></label>`
+          <label class="field" style="margin:10px 0 0"><span>Transkript${r.transcript_model ? " · " + esc(r.transcript_model) : ""}</span><textarea data-tr="${r.id}" style="min-height:90px" placeholder="Noch kein Transkript – „Transkribieren“ klicken oder Text einfügen …">${esc(r.transcript || "")}</textarea></label>
+          <div class="row"><button class="btn ghost small" data-asr="${r.id}">${r.transcript ? "Neu transkribieren" : "Transkribieren"}</button><label class="check"><input type="checkbox" data-chk="${r.id}" ${r.transcript_checked ? "checked" : ""}> geprüft</label><span class="small muted" data-asrmsg="${r.id}"></span></div>`
         : r.value_num != null ? `<span class="pill">${esc(r.value_num)}</span>` : `<div style="white-space:pre-wrap">${esc(r.value_text)}</div>`}</div>`).join("")}</div>`;
   }).join("") + (rows.length === 1000 ? `<p class="small muted">Anzeige auf 1000 Antworten begrenzt – bitte Filter nutzen oder exportieren.</p>` : "") : `<p class="muted">Keine Antworten für diese Auswahl.</p>`;
   M().querySelectorAll("[data-play]").forEach((b) => b.onclick = async () => {
@@ -456,7 +458,28 @@ async function responses() {
     if (error) return toast("Audio nicht verfügbar");
     b.nextElementSibling.nextElementSibling.innerHTML = `<audio controls autoplay src="${data.signedUrl}" style="height:36px"></audio>`; b.remove();
   });
-  M().querySelectorAll("[data-tr]").forEach((t) => t.onchange = async () => { must(await sb.from("esm_responses").update({ transcript: t.value || null }).eq("id", t.dataset.tr)); toast("Transkript gespeichert"); });
+  M().querySelectorAll("[data-tr]").forEach((t) => t.onchange = async () => {
+    const r = rows.find((x) => x.id === t.dataset.tr);
+    // Zeitmarken bleiben erhalten, solange die Zeilenzahl (ein Abschnitt pro Zeile) gleich bleibt
+    const lines = t.value.split("\n").map((l) => l.trim()).filter(Boolean);
+    let segs = r.transcript_segments;
+    if (segs && lines.length === segs.length) segs = segs.map((g, i) => ({ ...g, t: lines[i] })); else segs = null;
+    must(await sb.from("esm_responses").update({ transcript: t.value || null, transcript_segments: segs }).eq("id", r.id));
+    r.transcript = t.value; r.transcript_segments = segs;
+    toast(segs || !t.value ? "Transkript gespeichert" : "Gespeichert – Zeitmarken entfernt, weil sich die Zeilenzahl geändert hat");
+  });
+  M().querySelectorAll("[data-chk]").forEach((c) => c.onchange = async () => { must(await sb.from("esm_responses").update({ transcript_checked: c.checked }).eq("id", c.dataset.chk)); });
+  M().querySelectorAll("[data-asr]").forEach((b) => b.onclick = async () => {
+    const r = rows.find((x) => x.id === b.dataset.asr), msg = M().querySelector(`[data-asrmsg="${r.id}"]`);
+    if (r.transcript && !confirm("Vorhandenes Transkript überschreiben?")) return;
+    b.disabled = true;
+    try {
+      const res = await asrTranscribeRow(r, (m) => msg.textContent = m);
+      M().querySelector(`[data-tr="${r.id}"]`).value = res.text; Object.assign(r, { transcript: res.text, transcript_segments: res.segments });
+      M().querySelector(`[data-chk="${r.id}"]`).checked = false; msg.textContent = "Fertig – bitte gegenhören und korrigieren.";
+    } catch (e) { console.error(e); msg.textContent = "Fehler: " + (e.message || e); }
+    b.disabled = false;
+  });
 }
 
 // ---------- 07 Export ----------
@@ -466,7 +489,27 @@ function exportTab() {
       <div class="card"><span class="num">01</span><h3>Antworten <em>CSV</em></h3><p class="small muted">Langformat: eine Zeile pro Antwort, inkl. Code, Kohorte, Abfrage, Phase, Zeitpunkt, Text/Skalenwert, Audiodatei und Transkript. Öffnet direkt in Excel/SPSS/MAXQDA.</p><button class="btn primary" id="e1">CSV herunterladen</button></div>
       <div class="card"><span class="num">02</span><h3>Compliance <em>CSV</em></h3><p class="small muted">Alle geplanten Zustellungen mit Fälligkeit, Benachrichtigung, Erinnerung und Beantwortung – für Rücklauf- und Drop-out-Analysen.</p><button class="btn primary" id="e2">CSV herunterladen</button></div>
       <div class="card"><span class="num">03</span><h3>Audio <em>ZIP</em></h3><p class="small muted">Alle Audioantworten mit sprechenden Dateinamen (Code_Datum_Abfrage_Frage) plus Antworten-CSV – direkt für die lokale Transkription.</p><button class="btn primary" id="e3">ZIP erstellen</button><div id="zp" class="small muted" style="margin-top:8px"></div></div>
+      <div class="card"><span class="num">04</span><h3>MAXQDA-<em>Paket</em></h3><p class="small muted">Für MAXQDA aufbereitet: ein Dokument pro Person (Verlauf) und ein Dokument pro Eintrag, jeweils automatisch nach Frage und Phase codiert, mit Dokumentvariablen. Dazu Audio-Transkripte mit Zeitmarken samt Audiodatei und eine Importanleitung.</p>
+        <label class="check small" style="margin-bottom:6px"><input type="checkbox" id="mxChecked"> nur geprüfte Transkripte</label><br>
+        <label class="check small" style="margin-bottom:12px"><input type="checkbox" id="mxAudio" checked> Audiodateien beilegen</label><br>
+        <button class="btn primary" id="e4">MAXQDA-Paket erstellen</button><div id="mp" class="small muted" style="margin-top:8px"></div></div>
     </div>`;
+  document.getElementById("e4").onclick = async () => {
+    const mp = document.getElementById("mp"); mp.textContent = "Lade Antworten …";
+    const rows = await responseRows();
+    const pkg = maxqdaBuild(rows, S.prompts, S.study, { onlyChecked: document.getElementById("mxChecked").checked });
+    const z = new JSZip();
+    for (const f of pkg.files) z.file(f.name, f.rows ? await xlsxBytes(f.rows) : f.text);
+    if (document.getElementById("mxAudio").checked) for (let i = 0; i < pkg.audio.length; i++) {
+      mp.textContent = `Lade Audio ${i + 1} / ${pkg.audio.length} …`;
+      const { data, error } = await sb.storage.from("esm-audio").download(pkg.audio[i].path);
+      if (!error) z.file(pkg.audio[i].name, data);
+    }
+    mp.textContent = "Packe ZIP …";
+    const blob = await z.generateAsync({ type: "blob" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${slug(S.study.title)}_MAXQDA_${today()}.zip`; a.click();
+    mp.textContent = `${pkg.stats.persons} Personen · ${pkg.stats.entries} Einträge · ${pkg.stats.audio} Audios, davon ${pkg.stats.missing} ohne Transkript.`;
+  };
   document.getElementById("e1").onclick = async () => download(`${slug(S.study.title)}_antworten_${today()}.csv`, await responsesCsv());
   document.getElementById("e2").onclick = async () => {
     const rows = must(await sb.from("esm_deliveries").select("due_at, expires_at, notified_at, reminded_at, completed_at, occurrence, esm_participants!inner(code, label, study_id, cohort_id), esm_prompts(title, phase), esm_schedules(label)").eq("esm_participants.study_id", S.study.id).order("due_at"));
@@ -491,11 +534,11 @@ function exportTab() {
 async function responseRows() {
   const rows = [];
   for (let from = 0; ; from += 1000) {
-    const batch = must(await sb.from("esm_responses").select("*, esm_participants!inner(code, label, study_id, cohort_id), esm_prompts(title, phase), esm_deliveries(due_at)").eq("esm_participants.study_id", S.study.id).order("created_at").range(from, from + 999));
+    const batch = must(await sb.from("esm_responses").select("*, esm_participants!inner(code, label, study_id, cohort_id, start_date), esm_prompts(title, phase), esm_deliveries(due_at)").eq("esm_participants.study_id", S.study.id).order("created_at").range(from, from + 999));
     rows.push(...batch); if (batch.length < 1000) break;
   }
-  const co = Object.fromEntries(S.cohorts.map((c) => [c.id, c.name]));
-  return rows.map((r) => ({ ...r, cohort: co[r.esm_participants.cohort_id] || "",
+  const co = Object.fromEntries(S.cohorts.map((c) => [c.id, c.name])), cs = Object.fromEntries(S.cohorts.map((c) => [c.id, c.start_date]));
+  return rows.map((r) => ({ ...r, cohort: co[r.esm_participants.cohort_id] || "", start: r.esm_participants.start_date || cs[r.esm_participants.cohort_id] || null,
     audio_file: r.audio_path ? `${r.esm_participants.code}_${r.created_at.slice(0, 10)}_${slug(r.esm_prompts?.title || "abfrage")}_${r.question_id}_${r.submission_id.slice(0, 6)}.${r.audio_path.split(".").pop()}` : "" }));
 }
 const toCsvRows = (rows) => csv([["submission_id", "code", "bezeichnung", "kohorte", "abfrage", "phase", "ausgeloest", "faellig", "beantwortet_am", "frage_id", "frage", "typ", "text", "wert", "audiodatei", "audio_sekunden", "transkript"],
@@ -505,6 +548,207 @@ function csv(rows, raw) { const s = rows.map((r) => r.map((v) => v == null ? "" 
 function download(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" })); a.download = name; a.click(); }
 const slug = (s) => String(s).normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
 const today = () => new Date().toISOString().slice(0, 10);
+
+// ---------- Transkription (lokal im Browser mit Whisper – Audio verlässt den Rechner nicht) ----------
+const ASR_MODELS = {
+  turbo: { id: "onnx-community/whisper-large-v3-turbo", name: "Whisper large-v3-turbo", label: "Hohe Qualität – Whisper large-v3-turbo (einmalig ca. 1 GB, braucht Grafikkarte/WebGPU)" },
+  small: { id: "onnx-community/whisper-small", name: "Whisper small", label: "Kompatibel – Whisper small (einmalig ca. 250 MB, läuft überall, ungenauer)" },
+};
+const ASR = { pipe: null, key: null, busy: false };
+const asrPrefs = () => ({ model: localStorage.getItem("ls_asr_model") || (navigator.gpu ? "turbo" : "small"), lang: localStorage.getItem("ls_asr_lang") || "german" });
+async function asrLoad(key, say) {
+  if (ASR.pipe && ASR.key === key) return ASR.pipe;
+  say("Lade Transkriptionsmodul …");
+  const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1");
+  let adapter = null; try { adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null; } catch {}
+  const f16 = !!adapter?.features?.has("shader-f16");
+  const files = {};
+  const progress_callback = (p) => {
+    if (p.status === "progress" && p.total) { files[p.file] = [p.loaded, p.total]; const l = Object.values(files).reduce((a, x) => a + x[0], 0), t = Object.values(files).reduce((a, x) => a + x[1], 0); say(`Lade Sprachmodell (nur beim ersten Mal): ${Math.round(l / 1048576)} / ${Math.round(t / 1048576)} MB`); }
+    else if (p.status === "ready") say("Modell bereit.");
+  };
+  const tries = adapter
+    ? [{ device: "webgpu", dtype: key === "turbo" ? { encoder_model: f16 ? "fp16" : "fp32", decoder_model_merged: "q4" } : { encoder_model: "fp32", decoder_model_merged: "q4" } }, { device: "wasm", dtype: "q8" }]
+    : [{ device: "wasm", dtype: "q8" }];
+  let lastErr;
+  for (const opt of tries) {
+    try { ASR.pipe = await T.pipeline("automatic-speech-recognition", ASR_MODELS[key].id, { ...opt, progress_callback }); ASR.key = key; ASR.device = opt.device; return ASR.pipe; }
+    catch (e) { console.warn("ASR-Start fehlgeschlagen", opt.device, e); lastErr = e; say(`Start mit ${opt.device} fehlgeschlagen, versuche Alternative …`); }
+  }
+  throw lastErr;
+}
+async function audioTo16k(blob) {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+  try {
+    const a = await ctx.decodeAudioData(await blob.arrayBuffer());
+    if (a.numberOfChannels === 1) return a.getChannelData(0);
+    const l = a.getChannelData(0), r = a.getChannelData(1), m = new Float32Array(l.length);
+    for (let i = 0; i < l.length; i++) m[i] = (l[i] + r[i]) / 2;
+    return m;
+  } finally { ctx.close(); }
+}
+async function asrTranscribeRow(r, say) {
+  if (ASR.busy) throw new Error("Es läuft bereits eine Transkription.");
+  ASR.busy = true;
+  try {
+    const pref = asrPrefs();
+    const pipe = await asrLoad(pref.model, say);
+    say("Lade Audio …");
+    const { data, error } = await sb.storage.from("esm-audio").download(r.audio_path);
+    if (error) throw new Error("Audiodatei nicht abrufbar");
+    let samples; try { samples = await audioTo16k(data); } catch { throw new Error("Audiodatei kann nicht gelesen werden"); }
+    say(`Transkribiere ${Math.round(samples.length / 16000)} s Audio (${ASR.device === "webgpu" ? "Grafikkarte" : "Prozessor, das dauert"}) …`);
+    const opt = { task: "transcribe", return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 };
+    if (pref.lang !== "auto") opt.language = pref.lang;
+    const out = await pipe(samples, opt);
+    const segments = (out.chunks || []).map((c) => ({ s: c.timestamp?.[0] ?? null, e: c.timestamp?.[1] ?? null, t: (c.text || "").trim() })).filter((x) => x.t);
+    const text = segments.length ? segments.map((x) => x.t).join("\n") : (out.text || "").trim();
+    const model = `${ASR_MODELS[pref.model].name}, lokal`;
+    must(await sb.from("esm_responses").update({ transcript: text || null, transcript_segments: segments.length ? segments : null, transcript_model: model, transcribed_at: new Date().toISOString(), transcript_checked: false }).eq("id", r.id));
+    return { text, segments: segments.length ? segments : null };
+  } finally { ASR.busy = false; }
+}
+async function transcribeTab() {
+  M().innerHTML = head(S.study.title, "<em>Transkription</em>") + `<p class="muted">Lade …</p>`;
+  const rows = must(await sb.from("esm_responses").select("id, audio_path, audio_seconds, transcript, transcript_checked, created_at, esm_participants!inner(code, study_id)").eq("esm_participants.study_id", S.study.id).not("audio_path", "is", null).order("created_at"));
+  const open = rows.filter((r) => !r.transcript), done = rows.filter((r) => r.transcript), pref = asrPrefs();
+  M().innerHTML = head(S.study.title, "<em>Transkription</em>") + `
+    <div class="grid g4">
+      <div class="card kpi"><span>Audios gesamt</span><b>${rows.length}</b></div>
+      <div class="card kpi"><span>Offen</span><b>${open.length}</b><span>${Math.round(open.reduce((a, r) => a + (+r.audio_seconds || 0), 0) / 60)} min</span></div>
+      <div class="card kpi"><span>Transkribiert</span><b>${done.length}</b></div>
+      <div class="card kpi"><span>Geprüft</span><b>${done.filter((r) => r.transcript_checked).length}</b></div>
+    </div>
+    <div class="card" style="margin-top:14px;max-width:860px">
+      <h3>Lokal <em>transkribieren</em></h3>
+      <p class="small muted">Die Spracherkennung läuft vollständig in diesem Browser auf deinem Rechner. Die Audios werden an keinen Dritten übermittelt; nur das Sprachmodell wird einmalig heruntergeladen. ${navigator.gpu ? "WebGPU ist in diesem Browser verfügbar." : "<b>WebGPU ist in diesem Browser nicht verfügbar</b> – es läuft nur die langsamere Variante. Empfohlen: aktuelles Chrome oder Edge."}</p>
+      <div class="row"><label class="field"><span>Modell</span><select id="am">${Object.entries(ASR_MODELS).map(([k, m]) => `<option value="${k}" ${pref.model === k ? "selected" : ""}>${m.label}</option>`).join("")}</select></label>
+        <label class="field" style="max-width:200px"><span>Sprache</span><select id="al"><option value="german">Deutsch</option><option value="english">Englisch</option><option value="auto">automatisch</option></select></label></div>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="go" ${open.length ? "" : "disabled"}>Alle ${open.length} offenen transkribieren</button><button class="btn ghost hidden" id="stop">Nach aktuellem Audio stoppen</button></div>
+      <div id="alog" class="mono small" style="margin-top:14px;white-space:pre-wrap"></div>
+      <p class="small muted" style="margin-top:14px">Automatische Transkripte enthalten Fehler (Dialekt, Fachbegriffe, vereinzelt erfundene Passagen bei Stille). Bitte jedes Transkript unter „Antworten“ gegenhören, korrigieren und als „geprüft“ markieren. Ein Abschnitt pro Zeile – solange die Zeilenzahl gleich bleibt, bleiben die Zeitmarken für MAXQDA erhalten.</p>
+    </div>`;
+  document.getElementById("al").value = pref.lang;
+  document.getElementById("am").onchange = (e) => localStorage.setItem("ls_asr_model", e.target.value);
+  document.getElementById("al").onchange = (e) => localStorage.setItem("ls_asr_lang", e.target.value);
+  let stop = false;
+  document.getElementById("stop").onclick = () => { stop = true; };
+  document.getElementById("go").onclick = async () => {
+    const log = document.getElementById("alog"), go = document.getElementById("go"), lines = [];
+    go.disabled = true; document.getElementById("stop").classList.remove("hidden");
+    let ok = 0, fail = 0; const t0 = Date.now();
+    for (let i = 0; i < open.length && !stop; i++) {
+      const r = open[i], headLine = `${i + 1}/${open.length} · ${r.esm_participants.code} · ${r.created_at.slice(0, 10)}`;
+      try { await asrTranscribeRow(r, (m) => log.textContent = [...lines, `${headLine} · ${m}`].join("\n")); lines.push(`${headLine} · fertig`); ok++; }
+      catch (e) { console.error(e); lines.push(`${headLine} · FEHLER: ${e.message || e}`); fail++; }
+      log.textContent = lines.join("\n");
+    }
+    lines.push(`\n${ok} transkribiert, ${fail} Fehler, ${Math.round((Date.now() - t0) / 1000)} s.${stop ? " Gestoppt." : ""}`); log.textContent = lines.join("\n");
+    document.getElementById("stop").classList.add("hidden");
+  };
+}
+
+// ---------- MAXQDA-Export ----------
+/*MAXQDA-START*/
+const mxName = (s, n = 60) => String(s ?? "").replace(/[\\#&]/g, " ").replace(/\s+/g, " ").trim().slice(0, n).trim();
+const mxRtfEsc = (s) => String(s ?? "").replace(/[\\{}]/g, (c) => "\\" + c).replace(/\r?\n/g, "\\line ").replace(/[^\x00-\x7f]/g, (c) => { const n = c.charCodeAt(0); return "\\u" + (n > 32767 ? n - 65536 : n) + "?"; });
+const mxRtf = (paras) => "{\\rtf1\\ansi\\ansicpg1252\\deff0{\\fonttbl{\\f0\\fswiss Calibri;}}\\f0\\fs22\n" + paras.map((p) => (p.b ? "{\\b " + mxRtfEsc(p.t) + "}" : mxRtfEsc(p.t ?? p)) + "\\par").join("\n") + "\n}";
+const mxTs = (sec) => { const s = Math.max(0, Math.floor(sec || 0)); return `[${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}]`; };
+const mxLocal = (iso) => { const d = new Date(iso), f = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Vienna", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(d); return { date: f.slice(0, 10), time: f.slice(11, 16) }; };
+function maxqdaBuild(rows, prompts, study, opt = {}) {
+  const GROUP = mxName(study.title, 60) || "Learning Traces";
+  const qdef = (r) => prompts.find((p) => p.id === r.prompt_id)?.questions.find((q) => q.id === r.question_id);
+  const qcode = (r) => mxName(qdef(r)?.code || r.question_label || r.question_id, 40) || r.question_id;
+  const qorder = (r) => { const p = prompts.find((x) => x.id === r.prompt_id); const i = p ? p.questions.findIndex((q) => q.id === r.question_id) : -1; return i < 0 ? 99 : i; };
+  const flat = (r) => (r.transcript || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(" ");
+  const usable = (r) => r.transcript && (!opt.onlyChecked || r.transcript_checked);
+  const content = (r) => r.audio_path ? (usable(r) ? flat(r) : "[Audioantwort – noch nicht " + (r.transcript ? "geprüft" : "transkribiert") + "]") : r.value_num != null ? String(r.value_num) : (r.value_text || "");
+  // Einträge (Submission) bilden
+  const subs = new Map();
+  for (const r of rows) { if (!subs.has(r.submission_id)) subs.set(r.submission_id, []); subs.get(r.submission_id).push(r); }
+  const entries = [...subs.values()].map((g) => {
+    g.sort((a, b) => qorder(a) - qorder(b)); const h = g[0], lt = mxLocal(h.created_at);
+    const day = h.start ? Math.round((new Date(lt.date) - new Date(h.start)) / 864e5) : null;
+    return { g, h, lt, day, code: h.esm_participants.code, prompt: h.esm_prompts?.title || "Abfrage", phase: h.esm_prompts?.phase || "" };
+  }).sort((a, b) => a.code.localeCompare(b.code) || a.h.created_at.localeCompare(b.h.created_at));
+  const persons = [...new Set(entries.map((e) => e.code))];
+  const codeLine = (e, r) => "#CODEFrage\\" + qcode(r) + (e.phase ? "&&Phase\\" + mxName(e.phase, 40) : "") + "&&Abfrage\\" + mxName(e.prompt, 40);
+
+  // 1) Ein Dokument pro Person (Preprocessor)
+  const p1 = [];
+  for (const code of persons) {
+    p1.push("#TEXT" + code);
+    entries.filter((e) => e.code === code).forEach((e, i) => {
+      p1.push({ b: true, t: `Eintrag ${i + 1} · ${e.lt.date} ${e.lt.time} · ${e.prompt}${e.phase ? " · " + e.phase : ""}${e.day != null ? " · Tag " + e.day : ""}` });
+      for (const r of e.g) { p1.push(codeLine(e, r)); p1.push(content(r)); p1.push("#ENDCODE"); }
+      p1.push("");
+    });
+  }
+  const firstRow = (code) => entries.find((e) => e.code === code).h;
+  const v1 = [["Document group", "Document name", "Bezeichnung", "Kohorte", "Studienstart", "Anzahl Eintraege", "Erster Eintrag", "Letzter Eintrag"],
+    ...persons.map((code) => { const es = entries.filter((e) => e.code === code), h = firstRow(code); return [GROUP, code, h.esm_participants.label || "", h.cohort || "", h.start || "", es.length, es[0].lt.date, es[es.length - 1].lt.date]; })];
+
+  // 2) Ein Dokument pro Eintrag (Excel-Import: Text wird mit Spaltenkopf codiert, $-Spalten = Variablen)
+  const textCols = [], numCols = [];
+  for (const e of entries) for (const r of e.g) { const c = qcode(r); if (r.value_num != null && !r.audio_path && r.value_text == null) { if (!numCols.includes(c)) numCols.push(c); } else if (!textCols.includes(c)) textCols.push(c); }
+  const seen = new Map();
+  const t2 = [["Document group", "Document name", ...textCols, "$Code", "$Bezeichnung", "$Kohorte", "$Abfrage", "$Phase", "$Datum", "$Uhrzeit", "$Tag seit Start", "$Ausgeloest", ...numCols.map((c) => "$" + c)],
+    ...entries.map((e) => {
+      let name = mxName(`${e.lt.date} ${e.lt.time.replace(":", "")} ${e.prompt}`, 60); const k = e.code + "|" + name, n = (seen.get(k) || 0) + 1; seen.set(k, n); if (n > 1) name = mxName(name, 56) + " (" + n + ")";
+      const by = (c, num) => { const r = e.g.find((x) => qcode(x) === c && (num ? x.value_num != null : true)); return r ? (num ? Number(r.value_num) : content(r)) : ""; };
+      return [e.code, name, ...textCols.map((c) => by(c, false)), e.code, e.h.esm_participants.label || "", e.h.cohort || "", e.prompt, e.phase, e.lt.date, e.lt.time, e.day ?? "", e.h.delivery_id ? "Zeitplan" : "selbst", ...numCols.map((c) => by(c, true))];
+    })];
+
+  // 3) Audio-Transkripte mit Zeitmarken (je Audio eine RTF-Datei, Audiodatei gleichen Namens)
+  const files = [], audio = []; let missing = 0, nAudio = 0;
+  for (const e of entries) for (const r of e.g) {
+    if (!r.audio_path) continue; nAudio++;
+    if (!usable(r)) { missing++; continue; }
+    const base = r.audio_file.replace(/\.[^.]+$/, "");
+    const segs = Array.isArray(r.transcript_segments) && r.transcript_segments.length ? r.transcript_segments : null;
+    const paras = segs ? segs.map((g) => (g.s != null ? mxTs(g.s) + " " : "") + g.t) : (r.transcript || "").split(/\r?\n/).filter((l) => l.trim());
+    files.push({ name: "3_Audio-Transkripte_mit_Zeitmarken/" + base + ".rtf", text: mxRtf(paras) });
+    audio.push({ name: "3_Audio-Transkripte_mit_Zeitmarken/" + r.audio_file, path: r.audio_path });
+  }
+  const readme = [
+    "LEARNING TRACES – MAXQDA-Paket", "Studie: " + study.title, "Erstellt: " + new Date().toISOString().slice(0, 16).replace("T", " ") + " UTC",
+    `Inhalt: ${persons.length} Personen, ${entries.length} Einträge, ${nAudio} Audioantworten (${missing} ohne ${opt.onlyChecked ? "geprüftes " : ""}Transkript).`, "",
+    "VARIANTE 1 – EIN DOKUMENT PRO PERSON (Verlauf, fallbezogen)",
+    "1. MAXQDA: Import > Strukturierter Text (Preprocessor) > Datei 1_Pro-Person_Preprocessor.rtf wählen.",
+    "   Ergebnis: je Person ein Dokument (Name = Teilnahmecode), Einträge chronologisch. Jede Antwort ist dreifach codiert:",
+    "   Frage\\<Kurzname>, Phase\\<Phase>, Abfrage\\<Titel>. Die Überschriftzeile je Eintrag (Datum, Abfrage, Tag seit Start) bleibt uncodiert.",
+    `2. Die neu angelegte Dokumentgruppe in "${GROUP}" umbenennen (Rechtsklick > Umbenennen).`,
+    "3. Variablen > Dokumentvariablen importieren > 1_Pro-Person_Variablen.xlsx (ordnet über Dokumentgruppe + Dokumentname zu).", "",
+    "VARIANTE 2 – EIN DOKUMENT PRO EINTRAG (Vergleich je Messzeitpunkt)",
+    "1. MAXQDA: Import > Dokumente aus Excel-Tabelle (bzw. Umfragedaten > Daten aus Excel-Tabelle importieren) > 2_Pro-Eintrag_Import.xlsx.",
+    "2. Im Dialog: Dokumentgruppe = Spalte \"Document group\" (= Teilnahmecode), Dokumentname = \"Document name\".",
+    "   Textspalten (Fragen) als Code importieren, Spalten mit $ als Variable. Skalenwerte sind als $-Variablen je Eintrag enthalten.", "",
+    "ORDNER 3 – AUDIO-TRANSKRIPTE MIT ZEITMARKEN (zum Nachhören in MAXQDA)",
+    "Je Audio eine RTF-Datei mit Zeitmarken [hh:mm:ss] und die Audiodatei mit gleichem Namen im selben Ordner.",
+    "MAXQDA: Import > Transkripte > Dateien wählen; MAXQDA fragt nach der zugehörigen Mediendatei. Klick auf eine Zeitmarke spielt die Stelle ab.",
+    "Hinweis: Zeitmarken stammen aus der automatischen Transkription und fehlen, wenn ein Transkript manuell mit geänderter Zeilenzahl überarbeitet wurde.", "",
+    "HINWEISE", "- Varianten 1 und 2 enthalten dieselben Inhalte; bitte nur eine davon in ein Projekt importieren, sonst sind Segmente doppelt.",
+    "- Kurznamen der Fragen (MAXQDA-Codes) legst du im Forschungsbereich unter Abfragen > Frage > \"Kurzname für MAXQDA-Code\" fest.",
+    "- Zeiten in Europe/Vienna. \"Tag seit Start\" = Tage seit Studienstart der Person bzw. Kohorte.",
+    "- Daten sind pseudonym (Teilnahmecode). Zuordnungsliste Code–Person getrennt aufbewahren.",
+  ].join("\r\n");
+  files.unshift({ name: "LIESMICH_MAXQDA.txt", text: "\ufeff" + readme }, { name: "1_Pro-Person_Preprocessor.rtf", text: mxRtf(p1) }, { name: "1_Pro-Person_Variablen.xlsx", rows: v1 }, { name: "2_Pro-Eintrag_Import.xlsx", rows: t2 });
+  return { files, audio, stats: { persons: persons.length, entries: entries.length, audio: nAudio, missing } };
+}
+async function xlsxBytes(rows) {
+  const col = (i) => { let s = ""; i++; while (i) { s = String.fromCharCode(65 + (i - 1) % 26) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const x = (v) => String(v).slice(0, 32000).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+    rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => v == null || v === "" ? "" : typeof v === "number" && isFinite(v) ? `<c r="${col(ci)}${ri + 1}"><v>${v}</v></c>` : `<c r="${col(ci)}${ri + 1}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>`).join("") + "</row>").join("") + "</sheetData></worksheet>";
+  const z = new JSZip();
+  z.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+  z.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  z.file("xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Daten" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  z.file("xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>');
+  z.file("xl/worksheets/sheet1.xml", sheet);
+  return z.generateAsync({ type: "uint8array" });
+}
+/*MAXQDA-END*/
 
 // ---------- 08 Studie ----------
 function studyTab() {
