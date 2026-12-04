@@ -35,6 +35,17 @@
   dialog::backdrop { background: rgba(22,29,34,.45); }
   dialog .dh { padding: 22px 24px 8px; } dialog .db { padding: 8px 24px; max-height: 68vh; overflow: auto; } dialog .df { padding: 16px 24px 22px; display: flex; gap: 10px; justify-content: flex-end; }
   .db .row { margin-bottom: 12px; }
+  .wz-steps { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
+  .wz-steps button { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px 7px 7px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font: 500 13px var(--sans); cursor: pointer; }
+  .wz-steps button:disabled { cursor: default; opacity: .6; }
+  .wz-steps button b { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 500 11px var(--mono); background: var(--slate-soft); color: var(--ink-2); }
+  .wz-steps button.done { color: var(--ink); } .wz-steps button.done b { background: var(--ok-soft); color: var(--ok); }
+  .wz-steps button.on { color: var(--ink); border-color: var(--orange); background: var(--surface); } .wz-steps button.on b { background: var(--orange); color: #1F2A30; }
+  .wz .row { margin-bottom: 12px; align-items: flex-end; }
+  .wz-choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  .wz-choice label { border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; background: var(--bg); display: block; }
+  .wz-choice label.on { border-color: var(--orange); background: var(--orange-soft); }
+  .wz-choice input { display: none; } .wz-choice b { display: block; margin-bottom: 2px; } .wz-choice span { font-size: 13px; color: var(--muted); }
   .qedit { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; background: var(--bg); }
   .sub { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 18px 20px; margin-bottom: 12px; }
   .sub .ans { padding: 10px 0; border-top: 1px dashed var(--line); }
@@ -141,18 +152,22 @@ function render() {
     <aside>
       <div class="brand"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3"/><circle cx="16" cy="16" r="3.2" fill="#FF9E1B"/></svg>Learning Traces</div>
       <label class="field" style="margin:0"><span>Studie</span><select id="studySel">${S.studies.map((s) => `<option value="${s.id}" ${s.id === S.study?.id ? "selected" : ""}>${esc(s.title)}</option>`).join("")}<option value="__new">+ Neue Studie …</option></select></label>
+      ${localStorage.getItem("ls_wizard") && S.tab !== "wizard" ? `<button class="btn ghost small" id="wzResume">Entwurf fortsetzen</button>` : ""}
       <nav>${TABS.map(([k, l], i) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}"><span class="n">${String(i + 1).padStart(2, "0")}</span>${l}</button>`).join("")}</nav>
       <div style="margin-top:auto" class="small muted">${esc(S.user.email)}<br><a href="#" id="logout">Abmelden</a></div>
     </aside>
     <main id="main"></main></div>`;
   document.getElementById("studySel").onchange = async (e) => {
-    if (e.target.value === "__new") return editStudy(null);
+    if (e.target.value === "__new") return wzStart();
     S.study = S.studies.find((s) => s.id === e.target.value); localStorage.setItem("ls_study", S.study.id);
     await loadStudyMeta(); render();
   };
   document.querySelectorAll("nav button").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+  document.getElementById("wzResume")?.addEventListener("click", wzStart);
   document.getElementById("logout").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); S.user = null; showLogin(); };
-  if (!S.study) { document.getElementById("main").innerHTML = `<h1>Erste <em>Studie</em> anlegen</h1><p class="muted">Lege eine Studie an, um Kohorten, Abfragen und Zeitpläne zu definieren.</p><button class="btn primary" id="ns">Studie anlegen</button>`; document.getElementById("ns").onclick = () => editStudy(null); return; }
+  if (S.tab === "wizard" && S.wz) return wizard();
+  if (S.tab === "wizard") S.tab = "overview";
+  if (!S.study) { document.getElementById("main").innerHTML = `<h1>Erste <em>Studie</em> anlegen</h1><p class="muted">Der Assistent führt dich in sieben Schritten von der Studieninformation bis zu den Zugangscodes.</p><button class="btn primary" id="ns">Studie anlegen</button>`; document.getElementById("ns").onclick = () => wzStart(); return; }
   ({ overview, participants, cohorts, prompts, schedule, responses, transcribe: transcribeTab, exportTab, study: studyTab })[S.tab === "export" ? "exportTab" : S.tab]();
 }
 const M = () => document.getElementById("main");
@@ -193,15 +208,19 @@ async function overview() {
 // ---------- 02 Teilnehmende ----------
 async function participants() {
   const list = must(await sb.from("esm_participants").select("*, esm_push_subscriptions(id)").eq("study_id", S.study.id).order("created_at"));
+  const cons = must(await sb.from("esm_consents").select("participant_id, version, consented_at").eq("study_id", S.study.id));
+  const consOf = (p) => cons.find((c) => c.participant_id === p.id && c.version === S.study.consent_version);
+  const consCell = (p) => !S.study.consent_required ? '<span class="muted">–</span>' : consOf(p) ? `<span class="pill ok">${dt(consOf(p).consented_at)}</span>` : '<span class="pill orange">offen</span>';
+  const statCell = (p) => p.withdrawn_at ? `<span class="pill err">beendet ${d8(p.withdrawn_at.slice(0, 10))}</span>${p.withdrawal_delete ? ' <span class="pill err">Löschung gewünscht</span>' : ""}` : p.active ? '<span class="pill ok">aktiv</span>' : '<span class="pill err">inaktiv</span>';
   const coh = Object.fromEntries(S.cohorts.map((c) => [c.id, c]));
-  M().innerHTML = head(S.study.title, "Teil<em>nehmende</em>", `<button class="btn ghost" id="print">Einladungsblätter</button><button class="btn primary" id="add">Codes erzeugen</button>`) + `
+  M().innerHTML = head(S.study.title, "Teil<em>nehmende</em>", `<button class="btn ghost" id="consCsv">Einwilligungen (CSV)</button><button class="btn ghost" id="print">Einladungsblätter</button><button class="btn primary" id="add">Codes erzeugen</button>`) + `
     <p class="small muted">App-Link für Einladungen: <span class="mono">${esc(appUrl())}</span> · <a href="#" id="setUrl">ändern</a></p>
-    <div class="tbl"><table><thead><tr><th>Code</th><th>Bezeichnung</th><th>Kohorte</th><th>Start</th><th>Push</th><th>Zuletzt aktiv</th><th>Status</th><th></th></tr></thead><tbody>
+    <div class="tbl"><table><thead><tr><th>Code</th><th>Bezeichnung</th><th>Kohorte</th><th>Start</th><th>Einwilligung</th><th>Push</th><th>Zuletzt aktiv</th><th>Status</th><th></th></tr></thead><tbody>
     ${list.map((p) => `<tr data-id="${p.id}"><td class="mono">${esc(p.code)}</td><td>${esc(p.label || "")}</td><td>${esc(coh[p.cohort_id]?.name || "–")}</td>
       <td>${d8(p.start_date || coh[p.cohort_id]?.start_date)}${p.start_date ? "" : ' <span class="muted small">(Kohorte)</span>'}</td>
-      <td>${p.esm_push_subscriptions.length ? '<span class="pill ok">an</span>' : '<span class="pill">aus</span>'}</td><td>${dt(p.last_seen)}</td>
-      <td>${p.active ? '<span class="pill ok">aktiv</span>' : '<span class="pill err">inaktiv</span>'}</td>
-      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="test">Test senden</button><button class="btn ghost small" data-a="link">Link</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="8" class="muted">Noch keine Teilnehmenden – erzeuge Codes.</td></tr>`}
+      <td>${consCell(p)}</td><td>${p.esm_push_subscriptions.length ? '<span class="pill ok">an</span>' : '<span class="pill">aus</span>'}</td><td>${dt(p.last_seen)}</td>
+      <td>${statCell(p)}</td>
+      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="test">Test senden</button><button class="btn ghost small" data-a="link">Link</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Noch keine Teilnehmenden – erzeuge Codes.</td></tr>`}
     </tbody></table></div>`;
   document.getElementById("setUrl").onclick = (e) => { e.preventDefault(); const u = prompt("Öffentliche Adresse der Teilnehmer-App (z. B. https://learningtraces.deine-domain.at/):", appUrl()); if (u) { localStorage.setItem("ls_app_url", u.endsWith("/") ? u : u + "/"); participants(); } };
   document.getElementById("add").onclick = () => dialog({
@@ -219,6 +238,8 @@ async function participants() {
     },
   });
   document.getElementById("print").onclick = () => printInvites(list.filter((p) => p.active));
+  document.getElementById("consCsv").onclick = () => download(`${slug(S.study.title)}_einwilligungen_${today()}.csv`, csv([["code", "bezeichnung", "kohorte", "einwilligung_version", "eingewilligt_am", "teilnahme_beendet_am", "loeschung_gewuenscht"],
+    ...list.map((p) => { const c = cons.filter((x) => x.participant_id === p.id).sort((a, b) => b.version - a.version)[0]; return [p.code, p.label, coh[p.cohort_id]?.name, c?.version, c?.consented_at, p.withdrawn_at, p.withdrawn_at ? (p.withdrawal_delete ? "ja" : "nein") : ""]; })]));
   M().querySelectorAll("tr[data-id]").forEach((tr) => tr.querySelectorAll("button").forEach((b) => b.onclick = () => {
     const p = list.find((x) => x.id === tr.dataset.id);
     if (b.dataset.a === "test") {
@@ -741,15 +762,33 @@ async function xlsxBytes(rows) {
 /*MAXQDA-END*/
 
 // ---------- 08 Studie ----------
-function studyTab() {
-  M().innerHTML = head("Einstellungen", "Studie <em>bearbeiten</em>") + `<div class="card" style="max-width:720px">
-    <label class="field"><span>Titel</span><input id="t" value="${esc(S.study.title)}"></label>
-    <label class="field"><span>Interne Beschreibung</span><textarea id="d">${esc(S.study.description || "")}</textarea></label>
-    <label class="field"><span>Begrüßungstext in der App</span><textarea id="w">${esc(S.study.welcome_text || "")}</textarea></label>
-    <label class="check" style="margin-bottom:18px"><input type="checkbox" id="a" ${S.study.active ? "checked" : ""}> Studie aktiv (Teilnehmende können sich anmelden und erhalten Abfragen)</label>
+async function studyTab() {
+  const st = S.study;
+  const { count: nCons } = await sb.from("esm_consents").select("id", { count: "exact", head: true }).eq("study_id", st.id).eq("version", st.consent_version);
+  M().innerHTML = head("Einstellungen", "Studie <em>bearbeiten</em>") + `<div class="card wz" style="max-width:880px">
+    <label class="field"><span>Titel</span><input id="t" value="${esc(st.title)}"></label>
+    <label class="field"><span>Interne Beschreibung</span><textarea id="d" style="min-height:60px">${esc(st.description || "")}</textarea></label>
+    <label class="field"><span>Begrüßungstext in der App</span><textarea id="w" style="min-height:60px">${esc(st.welcome_text || "")}</textarea></label>
+    <label class="check" style="margin-bottom:18px"><input type="checkbox" id="a" ${st.active ? "checked" : ""}> Studie aktiv (Teilnehmende können sich anmelden und erhalten Abfragen)</label>
+    <hr style="border:0;border-top:1px solid var(--line);margin:8px 0 18px">
+    <h3>Studieninformation & <em>Einwilligung</em></h3>
+    <p class="small muted">Version ${st.consent_version} · ${nCons ?? 0} Einwilligungen zu dieser Version. Leerzeile = neuer Absatz, Zeile mit „# “ am Anfang = Überschrift.</p>
+    <label class="check" style="margin-bottom:14px"><input type="checkbox" id="cr" ${st.consent_required ? "checked" : ""}> Einwilligung (Informed Consent) vor der Teilnahme verlangen</label>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost small" id="tpl">Gliederung als Vorlage einfügen</button></div>
+    <label class="field"><span>Studieninformation</span><textarea id="inf" style="min-height:260px">${esc(st.info_text || "")}</textarea></label>
+    <label class="field"><span>Einleitung zur Einwilligung</span><textarea id="ct" style="min-height:60px">${esc(st.consent_text || "")}</textarea></label>
+    <label class="field"><span>Einwilligungspunkte (einer pro Zeile)</span><textarea id="ci" style="min-height:110px">${esc((st.consent_items || []).join("\n"))}</textarea></label>
+    <label class="field"><span>Kontakt für Rückfragen</span><textarea id="co" style="min-height:60px">${esc(st.contact || "")}</textarea></label>
+    <label class="check" style="margin-bottom:18px"><input type="checkbox" id="nv"> Inhaltliche Änderung: von allen Teilnehmenden eine erneute Einwilligung verlangen (neue Version ${st.consent_version + 1})</label>
     <div class="row"><button class="btn primary" id="sv">Speichern</button><span style="flex:1"></span><button class="btn danger small" id="del">Studie löschen</button></div></div>`;
+  document.getElementById("tpl").onclick = () => { const t = document.getElementById("inf"); t.value = t.value.trim() ? t.value.trimEnd() + "\n\n" + WZ_INFO_TEMPLATE : WZ_INFO_TEMPLATE; };
   document.getElementById("sv").onclick = async () => {
-    must(await sb.from("esm_studies").update({ title: val(document, "#t"), description: val(document, "#d") || null, welcome_text: val(document, "#w") || null, active: document.getElementById("a").checked }).eq("id", S.study.id));
+    const cr = document.getElementById("cr").checked, inf = document.getElementById("inf").value.trim(), items = document.getElementById("ci").value.split("\n").map((l) => l.trim()).filter(Boolean);
+    if (cr && !inf) return toast("Bitte eine Studieninformation hinterlegen");
+    if (cr && /\[[^\]]+\]/.test(inf)) return toast("In der Studieninformation stehen noch Platzhalter in eckigen Klammern");
+    must(await sb.from("esm_studies").update({ title: val(document, "#t"), description: val(document, "#d") || null, welcome_text: val(document, "#w") || null, active: document.getElementById("a").checked,
+      consent_required: cr, info_text: inf || null, consent_text: val(document, "#ct") || null, consent_items: items, contact: val(document, "#co") || null,
+      consent_version: st.consent_version + (document.getElementById("nv").checked ? 1 : 0) }).eq("id", st.id));
     await loadStudies(); toast("Gespeichert"); render();
   };
   document.getElementById("del").onclick = async () => {
@@ -762,10 +801,177 @@ function studyTab() {
     must(await sb.from("esm_studies").delete().eq("id", S.study.id)); localStorage.removeItem("ls_study"); await loadStudies(); S.tab = "overview"; render();
   };
 }
-function editStudy() {
-  dialog({ eyebrow: "Studie", title: "Neue Studie", html: `<label class="field"><span>Titel</span><input id="t" required></label><label class="field"><span>Begrüßungstext in der App</span><textarea id="w"></textarea></label>`,
-    onOk: async (b) => { const s = must(await sb.from("esm_studies").insert({ title: val(b, "#t"), welcome_text: val(b, "#w") || null }).select().single()); localStorage.setItem("ls_study", s.id); await loadStudies(); S.tab = "cohorts"; render(); } });
-  document.getElementById("dlg").addEventListener("close", () => { const sel = document.getElementById("studySel"); if (sel && S.study) sel.value = S.study.id; }, { once: true });
+// ---------- Assistent: neue Studie in 7 Schritten ----------
+const WZ_STEPS = ["Grundlagen", "Information & Einwilligung", "Kohorten", "Erste Abfrage", "Zeitplan", "Teilnehmende", "Prüfen & anlegen"];
+const WZ_INFO_TEMPLATE = `# Worum geht es?
+[Ziel der Studie in zwei bis drei Sätzen]
+
+# Was kommt auf dich zu?
+[Dauer der Studie, Häufigkeit der Abfragen, Zeitaufwand pro Eintrag, Art der Antworten (z. B. Sprachaufnahme, Text, Skala)]
+
+# Freiwilligkeit
+Die Teilnahme ist freiwillig. Du kannst jederzeit ohne Angabe von Gründen und ohne Nachteile aufhören.
+
+# Was passiert mit deinen Daten?
+[Pseudonymisierung über den Teilnahmecode, Speicherort (Server in der EU), Transkription der Sprachaufnahmen, wer Zugriff hat, Speicherdauer und Löschung, Veröffentlichung nur in anonymisierter Form]
+
+# Deine Rechte
+[Auskunft, Berichtigung, Löschung, Widerruf der Einwilligung, Beschwerderecht bei der Datenschutzbehörde]
+
+# Ethikvotum
+[Ethikkommission und Nummer des Votums]`;
+const WZ_CONSENT_ITEMS = ["Ich habe die Studieninformation gelesen und verstanden.", "Ich nehme freiwillig teil und weiß, dass ich meine Einwilligung jederzeit ohne Angabe von Gründen widerrufen kann.", "Ich bin mit der Verarbeitung meiner Daten einschließlich der Sprachaufnahmen wie beschrieben einverstanden."];
+const wzDefault = () => ({ step: 0, max: 0, title: "", description: "", welcome: "", consent_required: true, info: "", consent_text: "Mit deiner Einwilligung bestätigst du die folgenden Punkte:", consent_items: WZ_CONSENT_ITEMS.join("\n"), contact: "",
+  cohorts: [{ name: "", start: "" }], prompt: { title: "", phase: "", intro: "", self: false, questions: [{ type: "audio", label: "", required: true, code: "" }] },
+  sched: { none: false, mode: "rel", off: 0, date: "", tf: "18:00", tt: "", rc: 1, re: 1, ex: 24, rm: 120, label: "" }, n: 10, prefix: "", cohortIdx: 0 });
+function wzStart() { try { S.wz = JSON.parse(localStorage.getItem("ls_wizard")) || wzDefault(); } catch { S.wz = wzDefault(); } S.tab = "wizard"; render(); }
+const wzSave = () => localStorage.setItem("ls_wizard", JSON.stringify(S.wz));
+const wzGet = (path) => path.split(".").reduce((o, k) => o?.[k], S.wz);
+const wzSet = (path, v) => { const ks = path.split("."), last = ks.pop(); ks.reduce((o, k) => o[k], S.wz)[last] = v; wzSave(); };
+const wzIn = (path, label, attrs = "", style = "") => `<label class="field" ${style ? `style="${style}"` : ""}><span>${label}</span><input data-b="${path}" value="${esc(wzGet(path) ?? "")}" ${attrs}></label>`;
+const wzTa = (path, label, h = 90, ph = "") => `<label class="field"><span>${label}</span><textarea data-b="${path}" style="min-height:${h}px" placeholder="${esc(ph)}">${esc(wzGet(path) ?? "")}</textarea></label>`;
+const wzCk = (path, label) => `<label class="check"><input type="checkbox" data-b="${path}" ${wzGet(path) ? "checked" : ""}> ${label}</label>`;
+
+function wzValidate(i) {
+  const w = S.wz;
+  if (i === 0 && !w.title.trim()) return "Bitte gib der Studie einen Titel.";
+  if (i === 1 && w.consent_required) {
+    if (!w.info.trim()) return "Bitte hinterlege eine Studieninformation – oder schalte die Einwilligung für diese Studie aus.";
+    if (/\[[^\]]+\]/.test(w.info)) return "In der Studieninformation stehen noch Platzhalter in eckigen Klammern. Bitte ersetze sie durch deinen Text.";
+    if (!w.consent_items.split("\n").some((l) => l.trim())) return "Bitte gib mindestens einen Einwilligungspunkt an.";
+  }
+  if (i === 2 && w.cohorts.some((c) => c.name.trim() && !c.start)) return "Bitte gib für jede Kohorte ein Startdatum an.";
+  if (i === 3) {
+    if (!w.prompt.title.trim()) return "Bitte gib der Abfrage einen Titel.";
+    if (!w.prompt.questions.length) return "Die Abfrage braucht mindestens eine Frage.";
+    if (w.prompt.questions.some((q) => !q.label.trim())) return "Bitte formuliere jede Frage aus.";
+    if (w.prompt.questions.some((q) => q.type === "choice" && !(q.options || "").split("\n").some((l) => l.trim()))) return "Bitte gib bei Auswahlfragen die Antwortmöglichkeiten an.";
+  }
+  if (i === 4 && !w.sched.none) {
+    if (w.sched.mode === "abs" && !w.sched.date) return "Bitte wähle ein Datum für den Zeitplan.";
+    if (w.sched.mode === "rel" && !w.cohorts.some((c) => c.name.trim() && c.start)) return "Ein Zeitplan „relativ zum Start“ braucht eine Kohorte mit Startdatum (Schritt 3). Alternativ ein festes Datum wählen.";
+  }
+  if (i === 4 && w.sched.none && !w.prompt.self) return "Ohne Zeitplan muss die Abfrage „jederzeit selbst startbar“ sein (Schritt 4), sonst sehen Teilnehmende nie eine Abfrage.";
+  return null;
+}
+
+function wizard() {
+  const w = S.wz, i = w.step, cohortsNamed = w.cohorts.filter((c) => c.name.trim());
+  const stepper = `<div class="wz-steps">${WZ_STEPS.map((n, k) => `<button type="button" data-go="${k}" class="${k === i ? "on" : k <= w.max ? "done" : ""}" ${k <= w.max ? "" : "disabled"}><b>${k + 1}</b><span>${n}</span></button>`).join("")}</div>`;
+  let body = "";
+  if (i === 0) body = `<p class="muted">Der Titel erscheint in der App und auf den Einladungsblättern. Den Begrüßungstext sehen Teilnehmende auf ihrer Startseite.</p>
+    ${wzIn("title", "Titel der Studie", 'placeholder="z. B. Lernverläufe im Clinical Assessment" autofocus')}
+    ${wzTa("welcome", "Begrüßungstext in der App", 70, "z. B. Schön, dass du dabei bist! Hier hältst du deine Lernerfahrungen fest.")}
+    ${wzTa("description", "Interne Beschreibung (nur für dich sichtbar)", 60)}`;
+  if (i === 1) body = `<p class="muted">Teilnehmende sehen die Studieninformation nach dem ersten Öffnen der App und müssen alle Einwilligungspunkte bestätigen, bevor sie etwas beantworten können. Zeitpunkt und Wortlaut der Einwilligung werden gespeichert.</p>
+    <div style="margin-bottom:14px">${wzCk("consent_required", "Einwilligung (Informed Consent) vor der Teilnahme verlangen")}</div>
+    <div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="small muted">Leerzeile = neuer Absatz · Zeile mit „# “ am Anfang = Überschrift</span><button type="button" class="btn ghost small" id="tpl">Gliederung als Vorlage einfügen</button></div>
+    ${wzTa("info", "Studieninformation", 260)}
+    ${wzTa("consent_text", "Einleitung zur Einwilligung", 60)}
+    ${wzTa("consent_items", "Einwilligungspunkte (einer pro Zeile, jeder muss angehakt werden)", 110)}
+    ${wzTa("contact", "Kontakt für Rückfragen (Name, E-Mail, Institution)", 60)}
+    <div class="notice small">Die Vorlage ist nur ein Gerüst. Wortlaut und Pflichtangaben müssen dem Votum der Ethikkommission und den Datenschutzvorgaben deiner Hochschule entsprechen.</div>`;
+  if (i === 2) body = `<p class="muted">Eine Kohorte ist eine Gruppe mit gemeinsamem Startdatum, zum Beispiel ein Jahrgang oder ein Kursdurchgang. Zeitpläne „ab Start“ rechnen von diesem Datum. Weitere Kohorten kannst du später jederzeit ergänzen.</p>
+    ${w.cohorts.map((c, k) => `<div class="row">${wzIn(`cohorts.${k}.name`, "Name der Kohorte", 'placeholder="z. B. ANP Jahrgang 2026"')}${wzIn(`cohorts.${k}.start`, "Startdatum", 'type="date"', "max-width:190px")}${w.cohorts.length > 1 ? `<button type="button" class="btn ghost small" data-delc="${k}" style="margin-top:18px">✕</button>` : ""}</div>`).join("")}
+    <button type="button" class="btn ghost small" id="addc">+ Weitere Kohorte</button>
+    <p class="small muted" style="margin-top:14px">Du kannst diesen Schritt auch leer lassen, wenn alle Abfragen an festen Kalendertagen kommen.</p>`;
+  if (i === 3) body = `<p class="muted">Eine Abfrage ist ein kurzer Fragebogen, den Teilnehmende am Handy beantworten. Starte mit einer – weitere legst du später unter „Abfragen“ an.</p>
+    <div class="row">${wzIn("prompt.title", "Titel der Abfrage", 'placeholder="z. B. Reflexion nach dem Kurstag"')}${wzIn("prompt.phase", "Phase (optional)", 'placeholder="z. B. Kursphase"', "max-width:240px")}</div>
+    ${wzTa("prompt.intro", "Einleitung für Teilnehmende (optional)", 56, "z. B. Bitte nimm dir zwei Minuten Zeit.")}
+    <div style="margin-bottom:16px">${wzCk("prompt.self", "Teilnehmende dürfen diese Abfrage jederzeit selbst starten (freier Tagebucheintrag)")}</div>
+    ${w.prompt.questions.map((q, k) => `<div class="qedit"><div class="row"><span class="mono small muted">${String(k + 1).padStart(2, "0")}</span>
+        <select data-b="prompt.questions.${k}.type" data-re="1" style="width:auto">${Object.entries(QTYPES).map(([t, l]) => `<option value="${t}" ${q.type === t ? "selected" : ""}>${l}</option>`).join("")}</select>
+        ${wzCk(`prompt.questions.${k}.required`, "Pflicht")}<span style="flex:1"></span>${w.prompt.questions.length > 1 ? `<button type="button" class="btn ghost small" data-delq="${k}">✕</button>` : ""}</div>
+      ${wzTa(`prompt.questions.${k}.label`, "Frage", 56, q.type === "audio" ? "z. B. Erzähl: Was hast du heute gelernt und wo wirst du es anwenden?" : "")}
+      <div class="row">${q.type === "scale" ? wzIn(`prompt.questions.${k}.min_label`, "Beschriftung 1", 'placeholder="gar nicht"') + wzIn(`prompt.questions.${k}.max_label`, "Beschriftung 7", 'placeholder="sehr"') : ""}
+        ${wzIn(`prompt.questions.${k}.code`, "Kurzname für MAXQDA", 'maxlength="40" placeholder="z. B. Lernerfahrung"', "max-width:260px")}</div>
+      ${q.type === "choice" ? wzTa(`prompt.questions.${k}.options`, "Antwortmöglichkeiten (eine pro Zeile)", 70) : ""}</div>`).join("")}
+    <button type="button" class="btn ghost small" id="addq">+ Frage hinzufügen</button>`;
+  if (i === 4) { const s = w.sched; body = `<p class="muted">Der Zeitplan legt fest, wann die Abfrage „${esc(w.prompt.title || "…")}“ erscheint und die Erinnerung aufs Handy kommt. Weitere Zeitpunkte (z. B. Follow-ups) ergänzt du später unter „Zeitplan“.</p>
+    <div class="wz-choice">
+      <label class="${!s.none && s.mode === "rel" ? "on" : ""}"><input type="radio" name="sm" value="rel" ${!s.none && s.mode === "rel" ? "checked" : ""}><b>Ab Studienstart</b><span>z. B. täglich ab dem Starttag der Kohorte</span></label>
+      <label class="${!s.none && s.mode === "abs" ? "on" : ""}"><input type="radio" name="sm" value="abs" ${!s.none && s.mode === "abs" ? "checked" : ""}><b>An einem festen Datum</b><span>z. B. an einem Kurstag</span></label>
+      <label class="${s.none ? "on" : ""}"><input type="radio" name="sm" value="none" ${s.none ? "checked" : ""}><b>Kein Zeitplan</b><span>Teilnehmende tragen nur selbst ein</span></label>
+    </div>
+    ${s.none ? "" : `<div class="row">${s.mode === "rel" ? wzIn("sched.off", "Erster Tag ab Start (0 = Starttag)", 'type="number"') : wzIn("sched.date", "Datum", 'type="date"')}
+      ${wzIn("sched.tf", "Uhrzeit", 'type="time"')}${wzIn("sched.tt", "bis (optional: zufällig im Zeitfenster)", 'type="time"')}</div>
+    <div class="row">${wzIn("sched.rc", "Wie oft insgesamt?", 'type="number" min="1"')}${wzIn("sched.re", "Abstand in Tagen", 'type="number" min="1"')}
+      ${wzIn("sched.ex", "Beantwortbar für (Stunden)", 'type="number" min="1"')}${wzIn("sched.rm", "Erinnerung nach (Minuten, leer = keine)", 'type="number" min="5"')}</div>
+    <div class="notice small" id="schedSum"></div>`}`; }
+  if (i === 5) body = `<p class="muted">Jede Person bekommt einen zufälligen 8-stelligen Code. Namen werden in der App nicht gespeichert – führe die Zuordnung Code–Person getrennt und nur lokal. Weitere Codes kannst du jederzeit nachträglich erzeugen.</p>
+    <div class="row">${wzIn("n", "Anzahl Codes (0 = später)", 'type="number" min="0" max="200"', "max-width:220px")}${wzIn("prefix", "Bezeichnung (Präfix, optional)", 'placeholder="z. B. ANP26-"')}
+      ${cohortsNamed.length > 1 ? `<label class="field"><span>Kohorte</span><select data-b="cohortIdx" data-num="1">${cohortsNamed.map((c, k) => `<option value="${k}" ${+w.cohortIdx === k ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : ""}</div>`;
+  if (i === 6) { const s = w.sched, qn = w.prompt.questions.length;
+    const line = (k, t, v) => `<tr><td class="mono small muted" style="width:32px">${String(k + 1).padStart(2, "0")}</td><td style="width:210px"><b>${t}</b></td><td>${v}</td><td style="text-align:right"><button type="button" class="btn ghost small" data-go="${k}">Ändern</button></td></tr>`;
+    body = `<p class="muted">Bitte prüfe deine Angaben. Erst mit „Studie anlegen“ wird etwas gespeichert.</p><div class="tbl"><table><tbody>
+      ${line(0, "Studie", esc(w.title))}
+      ${line(1, "Einwilligung", w.consent_required ? `erforderlich · ${w.consent_items.split("\n").filter((l) => l.trim()).length} Punkte · Studieninformation ${w.info.trim().length} Zeichen` : "nicht erforderlich")}
+      ${line(2, "Kohorten", cohortsNamed.length ? cohortsNamed.map((c) => `${esc(c.name)} (Start ${d8(c.start)})`).join(", ") : "keine")}
+      ${line(3, "Abfrage", `${esc(w.prompt.title)} · ${qn} ${qn === 1 ? "Frage" : "Fragen"} (${w.prompt.questions.map((q) => QTYPES[q.type]).join(", ")})${w.prompt.self ? " · selbst startbar" : ""}`)}
+      ${line(4, "Zeitplan", s.none ? "keiner" : wzSchedText())}
+      ${line(5, "Teilnehmende", +w.n > 0 ? `${+w.n} Codes${w.prefix ? " · " + esc(w.prefix) + "01 …" : ""}` : "später")}
+    </tbody></table></div>`; }
+  M().innerHTML = `<div class="head"><div><div class="eyebrow">Neue Studie · Schritt ${i + 1} von ${WZ_STEPS.length}</div><h1>${["Wie heißt deine <em>Studie</em>?", "Information & <em>Einwilligung</em>", "Wer nimmt <em>wann</em> teil?", "Was möchtest du <em>fragen</em>?", "Wann kommt die <em>Abfrage</em>?", "Zugänge für <em>Teilnehmende</em>", "Alles <em>bereit</em>?"][i]}</h1></div>
+      <div class="row"><button class="btn ghost small" id="wzDiscard">Entwurf verwerfen</button></div></div>
+    ${stepper}<div class="card wz" style="max-width:880px">${body}
+      <div id="wzErr" class="notice err hidden" style="margin-top:14px"></div>
+      <div class="row" style="margin-top:20px">${i > 0 ? `<button class="btn ghost" id="wzBack">← Zurück</button>` : ""}<span style="flex:1"></span>
+        ${i < WZ_STEPS.length - 1 ? `<button class="btn primary" id="wzNext">Weiter →</button>` : `<button class="btn primary" id="wzCreate">Studie anlegen</button>`}</div></div>
+    <p class="small muted" style="margin-top:12px">Dein Entwurf wird in diesem Browser zwischengespeichert, bis du die Studie anlegst oder verwirfst.</p>`;
+
+  const showErr = (m) => { const e = document.getElementById("wzErr"); e.textContent = m; e.classList.remove("hidden"); };
+  const sum = () => { const el = document.getElementById("schedSum"); if (el) el.textContent = "So läuft es ab: " + wzSchedText(); };
+  M().querySelectorAll("[data-b]").forEach((el) => {
+    const h = () => { wzSet(el.dataset.b, el.type === "checkbox" ? el.checked : (el.type === "number" || el.dataset.num) ? (el.value === "" ? "" : +el.value) : el.value); sum(); if (el.dataset.re) wizard(); };
+    el.oninput = h; el.onchange = h;
+  });
+  sum();
+  M().querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { w.step = +b.dataset.go; wzSave(); wizard(); });
+  M().querySelectorAll("input[name=sm]").forEach((r) => r.onchange = () => { w.sched.none = r.value === "none"; if (r.value !== "none") w.sched.mode = r.value; wzSave(); wizard(); });
+  document.getElementById("tpl")?.addEventListener("click", () => { if (w.info.trim() && w.info.trim() !== WZ_INFO_TEMPLATE) { w.info = w.info.trimEnd() + "\n\n" + WZ_INFO_TEMPLATE; } else w.info = WZ_INFO_TEMPLATE; wzSave(); wizard(); });
+  document.getElementById("addc")?.addEventListener("click", () => { w.cohorts.push({ name: "", start: "" }); wzSave(); wizard(); });
+  M().querySelectorAll("[data-delc]").forEach((b) => b.onclick = () => { w.cohorts.splice(+b.dataset.delc, 1); wzSave(); wizard(); });
+  document.getElementById("addq")?.addEventListener("click", () => { w.prompt.questions.push({ type: "text", label: "", required: false, code: "" }); wzSave(); wizard(); });
+  M().querySelectorAll("[data-delq]").forEach((b) => b.onclick = () => { w.prompt.questions.splice(+b.dataset.delq, 1); wzSave(); wizard(); });
+  document.getElementById("wzBack")?.addEventListener("click", () => { w.step--; wzSave(); wizard(); window.scrollTo(0, 0); });
+  document.getElementById("wzNext")?.addEventListener("click", () => { const e = wzValidate(i); if (e) return showErr(e); w.step++; w.max = Math.max(w.max, w.step); wzSave(); wizard(); window.scrollTo(0, 0); });
+  document.getElementById("wzDiscard").onclick = () => { localStorage.removeItem("ls_wizard"); S.wz = null; S.tab = "overview"; render(); };
+  document.getElementById("wzCreate")?.addEventListener("click", async (ev) => {
+    for (let k = 0; k < WZ_STEPS.length - 1; k++) { const e = wzValidate(k); if (e) return showErr(`Schritt ${k + 1}: ${e}`); }
+    ev.target.disabled = true; ev.target.textContent = "Wird angelegt …";
+    try { await wzCreate(); } catch (e) { console.error(e); ev.target.disabled = false; ev.target.textContent = "Studie anlegen"; showErr("Anlegen fehlgeschlagen: " + (e.message || e) + " – es wurde nichts gespeichert."); }
+  });
+}
+function wzSchedText() {
+  const w = S.wz, s = w.sched, rc = Math.max(1, +s.rc || 1), re = Math.max(1, +s.re || 1);
+  const when = s.mode === "abs" ? `am ${s.date ? d8(s.date) : "…"}` : (+s.off === 0 ? "am Starttag" : `${+s.off} Tage nach dem Start`);
+  const time = s.tt ? `zu einer zufälligen Zeit zwischen ${s.tf} und ${s.tt} Uhr` : `um ${s.tf} Uhr`;
+  const rep = rc > 1 ? `, danach ${re === 1 ? "täglich" : `alle ${re} Tage`}, insgesamt ${rc}-mal` : ", einmalig";
+  return `Die Abfrage kommt ${when} ${time}${rep}. Sie bleibt ${+s.ex || 24} Stunden beantwortbar${s.rm ? `; nach ${+s.rm} Minuten ohne Antwort kommt eine Erinnerung` : ""}.`;
+}
+async function wzCreate() {
+  const w = S.wz;
+  const chk = ({ data, error }) => { if (error) throw error; return data; };
+  const study = chk(await sb.from("esm_studies").insert({ title: w.title.trim(), description: w.description.trim() || null, welcome_text: w.welcome.trim() || null,
+    consent_required: !!w.consent_required, info_text: w.info.trim() || null, consent_text: w.consent_text.trim() || null,
+    consent_items: w.consent_items.split("\n").map((l) => l.trim()).filter(Boolean), contact: w.contact.trim() || null }).select().single());
+  try {
+    const named = w.cohorts.filter((c) => c.name.trim());
+    const cohorts = named.length ? chk(await sb.from("esm_cohorts").insert(named.map((c) => ({ study_id: study.id, name: c.name.trim(), start_date: c.start || null }))).select()) : [];
+    const questions = w.prompt.questions.map((q, k) => { const o = { id: "q" + (k + 1), type: q.type, label: q.label.trim(), required: !!q.required }; if (q.code?.trim()) o.code = q.code.trim();
+      if (q.type === "scale") Object.assign(o, { min: 1, max: 7, min_label: q.min_label || "", max_label: q.max_label || "" });
+      if (q.type === "choice") o.options = (q.options || "").split("\n").map((l) => l.trim()).filter(Boolean); return o; });
+    const prompt = chk(await sb.from("esm_prompts").insert({ study_id: study.id, title: w.prompt.title.trim(), phase: w.prompt.phase.trim() || null, intro: w.prompt.intro.trim() || null, allow_self_start: !!w.prompt.self, questions }).select().single());
+    const s = w.sched;
+    if (!s.none) chk(await sb.from("esm_schedules").insert({ study_id: study.id, prompt_id: prompt.id, label: w.prompt.title.trim(), fire_date: s.mode === "abs" ? s.date : null, day_offset: s.mode === "abs" ? null : +s.off || 0,
+      time_from: s.tf || "18:00", time_to: s.tt || null, repeat_count: Math.max(1, +s.rc || 1), repeat_every: Math.max(1, +s.re || 1), expires_minutes: Math.max(1, +s.ex || 24) * 60, reminder_minutes: s.rm ? +s.rm : null }));
+    const n = Math.min(200, Math.max(0, +w.n || 0));
+    if (n) { const c = cohorts.find((x) => x.name === named[+w.cohortIdx || 0]?.name.trim()) || cohorts[0];
+      chk(await sb.from("esm_participants").insert(Array.from({ length: n }, (_, k) => ({ study_id: study.id, cohort_id: c?.id || null, label: w.prefix.trim() ? w.prefix.trim() + String(k + 1).padStart(2, "0") : null })))); }
+    await sb.rpc("esm_generate_deliveries");
+  } catch (e) { await sb.from("esm_studies").delete().eq("id", study.id); throw e; }
+  localStorage.removeItem("ls_wizard"); S.wz = null; localStorage.setItem("ls_study", study.id);
+  await loadStudies(); S.tab = "participants"; render(); toast("Studie angelegt");
 }
 
 boot();

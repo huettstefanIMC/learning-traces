@@ -47,6 +47,9 @@
   .rec audio { width: 100%; }
   .sticky { position: sticky; bottom: 0; padding: 16px 0 calc(env(safe-area-inset-bottom) + 8px); background: linear-gradient(transparent, var(--bg) 30%); }
   .done-mark { width: 72px; height: 72px; border-radius: 50%; background: var(--ok-soft); display: grid; place-items: center; margin: 10px 0 20px; }
+  .info h3 { margin-top: 18px; } .info h3:first-child { margin-top: 0; } .info p:last-child { margin-bottom: 0; }
+  .consent-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; }
+  .consent-item input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: var(--orange); }
   .orbit { position: fixed; right: -120px; top: -120px; width: 340px; height: 340px; pointer-events: none; opacity: .55; z-index: -1; }
 </style>
 </head>
@@ -67,7 +70,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fmt = (iso) => new Date(iso).toLocaleString("de-AT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-let state = null;
+let state = null, view = "login";
 let code = localStorage.getItem("ls_code");
 
 const urlCode = new URLSearchParams(location.search).get("code");
@@ -83,6 +86,7 @@ async function api(body) {
 }
 
 function showLogin(msg) {
+  view = "login";
   document.getElementById("logoutBtn").classList.add("hidden");
   $view.innerHTML = `
     <div class="eyebrow">Studienzugang</div>
@@ -108,7 +112,7 @@ async function load() {
   try {
     state = await api({ action: "login", code });
     localStorage.setItem("ls_code", code);
-    showHome();
+    state.consent_required ? showConsent() : showHome();
   } catch (e) {
     localStorage.removeItem("ls_code");
     showLogin(e.message);
@@ -140,7 +144,87 @@ async function enablePush() {
   } catch (e) { alert(e.message || "Erinnerungen konnten nicht aktiviert werden."); }
 }
 
+// Einfache Textformatierung: Leerzeile = Absatz, Zeile mit "# " = Überschrift
+function rich(t) {
+  return String(t || "").trim().split(/\n\s*\n/).map((b) => {
+    const lines = b.split("\n"); let h = "";
+    if (lines[0].startsWith("# ")) h = `<h3>${esc(lines.shift().slice(2))}</h3>`;
+    return h + (lines.length ? `<p>${lines.map(esc).join("<br>")}</p>` : "");
+  }).join("");
+}
+
+function showConsent() {
+  view = "consent"; window.scrollTo(0, 0);
+  document.getElementById("logoutBtn").classList.add("hidden");
+  const s = state.study, c = state.consent, items = c.items || [];
+  $view.innerHTML = `
+    <div class="eyebrow">Studieninformation</div>
+    <h1>${esc(s.title)}</h1>
+    <div class="card info">${rich(s.info_text) || '<p class="muted">Für diese Studie wurde noch keine Studieninformation hinterlegt.</p>'}
+      ${s.contact ? `<h3>Kontakt</h3><p>${esc(s.contact).replace(/\n/g, "<br>")}</p>` : ""}</div>
+    <div style="margin-top:28px" class="eyebrow">Einwilligung</div>
+    <h2>Deine <em>Einwilligung</em></h2>
+    <div class="card info">${rich(c.text)}
+      <div class="stack" style="margin-top:8px">${items.map((t, i) => `<label class="consent-item"><input type="checkbox" data-ci="${i}"><span>${esc(t)}</span></label>`).join("")}</div>
+    </div>
+    <div id="cerr" class="notice err hidden" style="margin-top:14px"></div>
+    <div class="stack" style="margin-top:18px">
+      <button class="btn primary block" id="cOk" ${items.length ? "disabled" : ""}>Ich willige ein und nehme teil</button>
+      <button class="btn ghost block" id="cNo">Ich möchte nicht teilnehmen</button>
+    </div>
+    <p class="small muted" style="margin-top:18px">Die Teilnahme ist freiwillig. Du kannst deine Einwilligung jederzeit ohne Angabe von Gründen in der App unter „Studieninformation“ widerrufen.</p>`;
+  const boxes = [...$view.querySelectorAll("[data-ci]")], ok = document.getElementById("cOk");
+  boxes.forEach((b) => b.onchange = () => { ok.disabled = !boxes.every((x) => x.checked); });
+  ok.onclick = async () => {
+    ok.disabled = true; ok.textContent = "Wird gespeichert …";
+    try { state = await api({ action: "consent", code, version: c.version, items: boxes.map((b) => b.checked) }); showHome(); }
+    catch (e) { const er = document.getElementById("cerr"); er.textContent = e.message; er.classList.remove("hidden"); ok.disabled = false; ok.textContent = "Ich willige ein und nehme teil"; }
+  };
+  document.getElementById("cNo").onclick = () => {
+    localStorage.removeItem("ls_code"); code = null; state = null; view = "declined";
+    $view.innerHTML = `<div class="eyebrow">Keine Teilnahme</div><h1>Danke für dein <em>Interesse</em></h1><p class="muted">Du hast nicht eingewilligt. Es wurden keine Daten von dir gespeichert. Falls du es dir anders überlegst, kannst du deinen Code jederzeit erneut eingeben.</p><button class="btn ghost" id="again">Zur Anmeldung</button>`;
+    document.getElementById("again").onclick = () => showLogin();
+  };
+}
+
+function showInfo() {
+  view = "info"; window.scrollTo(0, 0);
+  const s = state.study;
+  $view.innerHTML = `
+    <div><button class="btn ghost small" id="back" type="button">← Zurück</button></div>
+    <div style="margin-top:22px" class="eyebrow">Studieninformation</div>
+    <h1>${esc(s.title)}</h1>
+    <div class="card info">${rich(s.info_text) || '<p class="muted">Keine Studieninformation hinterlegt.</p>'}
+      ${s.contact ? `<h3>Kontakt</h3><p>${esc(s.contact).replace(/\n/g, "<br>")}</p>` : ""}</div>
+    ${state.consented_at ? `<p class="small muted" style="margin-top:14px">Du hast am ${fmt(state.consented_at)} eingewilligt.</p>` : ""}
+    <div class="card" style="margin-top:22px" id="wd">
+      <h3>Teilnahme <em>beenden</em></h3>
+      <p class="small muted">Du kannst deine Teilnahme jederzeit ohne Angabe von Gründen und ohne Nachteile beenden. Du erhältst danach keine Abfragen mehr.</p>
+      <button class="btn danger small" id="wd1">Teilnahme beenden …</button>
+    </div>`;
+  document.getElementById("back").onclick = () => showHome();
+  document.getElementById("wd1").onclick = () => {
+    document.getElementById("wd").innerHTML = `
+      <h3>Teilnahme <em>wirklich</em> beenden?</h3>
+      <label class="consent-item"><input type="checkbox" id="wdDel"><span>Ich möchte zusätzlich, dass meine bisher erhobenen Daten gelöscht werden.</span></label>
+      <div id="wderr" class="notice err hidden" style="margin-top:10px"></div>
+      <div class="stack" style="margin-top:14px"><button class="btn danger block" id="wd2">Ja, Teilnahme beenden</button><button class="btn ghost block" id="wd0">Abbrechen</button></div>`;
+    document.getElementById("wd0").onclick = () => showInfo();
+    document.getElementById("wd2").onclick = async () => {
+      const del = document.getElementById("wdDel").checked;
+      try {
+        try { const reg = await navigator.serviceWorker?.ready; const sub = await reg?.pushManager?.getSubscription(); await sub?.unsubscribe(); } catch {}
+        await api({ action: "withdraw", code, delete_data: del });
+        localStorage.removeItem("ls_code"); code = null; state = null; view = "withdrawn";
+        document.getElementById("logoutBtn").classList.add("hidden");
+        $view.innerHTML = `<div class="eyebrow">Teilnahme beendet</div><h1>Danke für deine <em>Teilnahme</em></h1><p class="muted">Deine Teilnahme wurde beendet. Du erhältst keine Abfragen mehr.${del ? " Dein Wunsch, die bisher erhobenen Daten zu löschen, wurde an die Studienleitung übermittelt." : ""}</p>`;
+      } catch (e) { const er = document.getElementById("wderr"); er.textContent = e.message; er.classList.remove("hidden"); }
+    };
+  };
+}
+
 async function showHome() {
+  view = "home";
   document.getElementById("logoutBtn").classList.remove("hidden");
   const s = state;
   const ps = await pushStatus().catch(() => "unsupported");
@@ -178,7 +262,7 @@ async function showHome() {
       <div class="stat"><b style="font-size:16px;line-height:31px">${s.stats.next_due ? fmt(s.stats.next_due) : "–"}</b><span>Nächste</span></div>
     </div>
     <div style="margin-top:20px">${pushBox}</div>
-    <p class="small muted mono" style="margin-top:24px">Code ${esc(s.participant.code)} · <a href="#" id="reload">Aktualisieren</a></p>`;
+    <p class="small muted mono" style="margin-top:24px">Code ${esc(s.participant.code)} · <a href="#" id="reload">Aktualisieren</a> · <a href="#" id="info">Studieninformation</a></p>`;
   $view.querySelectorAll(".task").forEach((b) => b.onclick = () => {
     const i = +b.dataset.i;
     if (b.dataset.kind === "d") showPrompt(s.open[i].prompt, s.open[i].delivery_id);
@@ -186,6 +270,7 @@ async function showHome() {
   });
   document.getElementById("pushBtn")?.addEventListener("click", enablePush);
   document.getElementById("reload").onclick = (e) => { e.preventDefault(); load(); };
+  document.getElementById("info").onclick = (e) => { e.preventDefault(); showInfo(); };
 }
 
 // ---------- Fragebogen ----------
@@ -196,6 +281,7 @@ function pickMime() {
 }
 
 function showPrompt(prompt, deliveryId) {
+  view = "prompt";
   const answers = {};   // question_id -> {value_text|value_num|blob,seconds}
   const draftKey = `ls_draft_${deliveryId || prompt.id}`;
   const draft = JSON.parse(localStorage.getItem(draftKey) || "{}");
@@ -324,6 +410,7 @@ function setupRecorder(body, q, answers) {
 }
 
 function showThanks() {
+  view = "thanks";
   window.scrollTo(0, 0);
   $view.innerHTML = `
     <div class="done-mark"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.5"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
@@ -338,7 +425,7 @@ document.getElementById("logoutBtn").onclick = () => {
   if (!confirm("Abmelden? Du brauchst danach wieder deinen Code.")) return;
   localStorage.removeItem("ls_code"); code = null; state = null; showLogin();
 };
-document.addEventListener("visibilitychange", () => { if (!document.hidden && state && document.getElementById("pf") === null) load(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && state && view === "home") load(); });
 
 code ? load() : showLogin();
 </script>
