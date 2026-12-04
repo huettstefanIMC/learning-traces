@@ -130,6 +130,37 @@ const areaOf = (tab) => tab === "wizard" ? AREAS[0] : AREAS.find((a) => a.tabs.s
 const QTYPES = { audio: "Audio-Antwort", text: "Freitext", scale: "Skala", choice: "Einfachauswahl" };
 
 // ---------- Dialog-Helfer ----------
+// ---------- Mailbenachrichtigung ----------
+async function chatAdmin(body) {
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(C.API.replace("esm-participant", "esm-chat"), { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Verbindung fehlgeschlagen");
+  return j;
+}
+async function mailSettings() {
+  let cur; try { cur = await chatAdmin({ action: "mail_get" }); } catch (e) { return toast(e.message); }
+  dialog({ eyebrow: "Nachrichten", title: "Mailbenachrichtigung", ok: "Speichern und Testmail senden",
+    html: `<p class="muted">Bei einer neuen Nachricht von Teilnehmenden bekommst du eine E-Mail mit Code und Studie, ohne den Nachrichtentext. Der Versand läuft über den Dienst Resend (resend.com). Dafür brauchst du dort ein kostenloses Konto und einen API-Schlüssel.</p>
+      <div class="notice ${cur.has_key && cur.to ? "ok" : ""}" style="margin-bottom:16px">${cur.has_key && cur.to ? `Eingerichtet für ${esc(cur.to)}.` : "Noch nicht eingerichtet."}</div>
+      <label class="field"><span>Empfängeradresse</span><input id="mt" type="email" value="${esc(cur.to || S.user.email)}" placeholder="name@example.com"></label>
+      <label class="field"><span>API-Schlüssel von Resend</span><input id="mk" type="password" autocomplete="off" placeholder="${cur.has_key ? "gespeichert, zum Ändern neu eingeben" : "re_…"}"></label>
+      <label class="field"><span>Absender (nur mit eigener, bei Resend bestätigter Domain ändern)</span><input id="mf" value="${esc(cur.from || "")}" placeholder="Learning Traces <onboarding@resend.dev>"></label>
+      <p class="small muted">Ohne eigene Domain stellt Resend nur an die Adresse zu, mit der das Resend-Konto angelegt wurde. Der Schlüssel wird nur auf dem Server gespeichert und nicht wieder angezeigt.</p>
+      <label class="check"><input type="checkbox" id="moff"> Mailbenachrichtigung ausschalten (Schlüssel löschen)</label>
+      <div id="mres" class="notice hidden" style="margin-top:14px"></div>`,
+    onOk: async (b) => {
+      const res = b.querySelector("#mres"), off = b.querySelector("#moff").checked;
+      const show = (cls, t) => { res.className = "notice " + cls; res.textContent = t; };
+      try {
+        const r = await chatAdmin({ action: "mail_set", to: val(b, "#mt"), from: val(b, "#mf"), key: b.querySelector("#mk").value.trim(), off, test: !off, admin_url: location.origin + location.pathname });
+        if (off) { toast("Mailbenachrichtigung ausgeschaltet"); return; }
+        if (r.test?.ok) { toast("Gespeichert, Testmail gesendet an " + r.to); return; }
+        show("err", r.test?.error || "Testmail konnte nicht gesendet werden."); return false;
+      } catch (e) { show("err", e.message); return false; }
+    } });
+}
+
 // ---------- Nachrichten ----------
 let msgTimer = null;
 async function messagesTab(openId) {
@@ -143,7 +174,7 @@ async function messagesTab(openId) {
   const threads = parts.filter((p) => by[p.id]).sort((x, y) => by[y.id].at(-1).created_at.localeCompare(by[x.id].at(-1).created_at));
   const cur = parts.find((p) => p.id === (openId || S.msgOpen)) || threads[0] || null; S.msgOpen = cur?.id || null;
   const unreadOf = (id) => (by[id] || []).filter((m) => m.sender === "participant" && !m.read_at).length;
-  M().innerHTML = head(st.title, "Nach<em>richten</em>", `<button class="btn ghost" id="newMsg">Neue Nachricht an Code</button>`) + `
+  M().innerHTML = head(st.title, "Nach<em>richten</em>", `<button class="btn ghost" id="mailCfg">Mailbenachrichtigung</button><button class="btn ghost" id="newMsg">Neue Nachricht an Code</button>`) + `
     <p class="muted">Teilnehmende können aus der App schreiben. Du siehst nur den Code. Antworten lösen eine Benachrichtigung ohne Nachrichtentext aus.</p>
     <div class="msgwrap"><div class="tbl msglist">${threads.map((p) => `<button type="button" data-id="${p.id}" class="${cur?.id === p.id ? "on" : ""}"><b class="mono">${esc(p.code)}</b>${unreadOf(p.id) ? `<span class="pill orange">${unreadOf(p.id)} neu</span>` : ""}<span>${esc(coh[p.cohort_id] || "ohne Kohorte")} · ${dt(by[p.id].at(-1).created_at)}</span><span>${esc(by[p.id].at(-1).body.slice(0, 60))}</span></button>`).join("") || `<p class="muted small" style="padding:14px">Noch keine Nachrichten.</p>`}</div>
     <div class="card">${cur ? `<div class="row" style="margin-bottom:10px"><span class="pill orange mono">${esc(cur.code)}</span><span class="muted small">${esc(coh[cur.cohort_id] || "ohne Kohorte")}${cur.active ? "" : " · Teilnahme beendet"}</span></div>
@@ -151,6 +182,7 @@ async function messagesTab(openId) {
       <label class="field" style="margin-top:16px"><span>Antwort</span><textarea id="reply" maxlength="2000" style="min-height:80px" ${cur.active ? "" : "disabled"}></textarea></label>
       <div class="row"><span style="flex:1"></span><button class="btn primary" id="sendReply" ${cur.active ? "" : "disabled"}>Antwort senden</button></div>` : `<p class="muted">Wähle links eine Unterhaltung.</p>`}</div></div>`;
   M().querySelectorAll(".msglist button").forEach((b) => b.onclick = () => messagesTab(b.dataset.id));
+  document.getElementById("mailCfg").onclick = mailSettings;
   document.getElementById("newMsg").onclick = () => dialog({ eyebrow: "Nachrichten", title: "Neue Nachricht an Code", ok: "Öffnen",
     html: `<label class="field"><span>Teilnehmer:in</span><select id="np">${parts.filter((p) => p.active).map((p) => `<option value="${p.id}">${esc(p.code)} · ${esc(coh[p.cohort_id] || "ohne Kohorte")}</option>`).join("")}</select></label>`,
     onOk: (b) => { messagesTab(val(b, "#np")); } });
