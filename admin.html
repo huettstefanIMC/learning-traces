@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Lernspuren · Forschung</title>
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { min-height: 100vh; }
+  .shell { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+  aside { border-right: 1px solid var(--line); padding: 24px 16px; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 18px; background: var(--bg); }
+  .brand { display: flex; align-items: center; gap: 10px; font: 500 13px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+  .brand svg { width: 28px; height: 28px; }
+  nav button { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; background: none; border: 0; padding: 9px 12px; border-radius: 8px; font: 500 14px var(--sans); color: var(--ink-2); cursor: pointer; }
+  nav button .n { font: 500 11px var(--mono); color: var(--muted); width: 20px; }
+  nav button.on { background: var(--surface); color: var(--ink); box-shadow: inset 2px 0 0 var(--orange); }
+  main { padding: 32px 40px 80px; max-width: 1240px; width: 100%; }
+  .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  .grid { display: grid; gap: 14px; }
+  .g4 { grid-template-columns: repeat(4, 1fr); } .g3 { grid-template-columns: repeat(3, 1fr); } .g2 { grid-template-columns: repeat(2, 1fr); }
+  .kpi b { display: block; font: 500 36px var(--serif); margin-top: 6px; }
+  .kpi span { font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font: 500 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 10px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:hover td { background: color-mix(in srgb, var(--surface) 60%, transparent); }
+  .tbl { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row > label.field { flex: 1; min-width: 150px; margin: 0; }
+  .bar { height: 6px; border-radius: 3px; background: var(--slate-soft); overflow: hidden; min-width: 80px; }
+  .bar i { display: block; height: 100%; background: var(--orange); }
+  dialog { border: 1px solid var(--line); border-radius: 18px; padding: 0; width: min(760px, 94vw); background: var(--surface); color: var(--ink); }
+  dialog::backdrop { background: rgba(22,29,34,.45); }
+  dialog .dh { padding: 22px 24px 8px; } dialog .db { padding: 8px 24px; max-height: 68vh; overflow: auto; } dialog .df { padding: 16px 24px 22px; display: flex; gap: 10px; justify-content: flex-end; }
+  .db .row { margin-bottom: 12px; }
+  .qedit { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; background: var(--bg); }
+  .sub { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); padding: 18px 20px; margin-bottom: 12px; }
+  .sub .ans { padding: 10px 0; border-top: 1px dashed var(--line); }
+  .sub .ans:first-of-type { border-top: 0; }
+  .qlabel { font: 500 12px var(--mono); color: var(--muted); margin-bottom: 4px; }
+  .check { display: inline-flex; gap: 8px; align-items: center; font-size: 14px; cursor: pointer; }
+  .check input { width: auto; }
+  .login { max-width: 420px; margin: 12vh auto; padding: 0 20px; }
+  .toast { position: fixed; bottom: 22px; right: 22px; background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: 10px; font-size: 14px; z-index: 99; }
+  @media (max-width: 900px) { .shell { grid-template-columns: 1fr; } aside { position: static; height: auto; } .g4, .g3 { grid-template-columns: 1fr 1fr; } main { padding: 20px; } }
+  @media print { aside, .noprint { display: none !important; } .shell { display: block; } main { padding: 0; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast hidden"></div>
+<dialog id="dlg"><form method="dialog" id="dlgForm"><div class="dh"><div class="eyebrow" id="dlgEyebrow"></div><h2 id="dlgTitle"></h2></div><div class="db" id="dlgBody"></div><div class="df"><button class="btn ghost" value="cancel" formnovalidate>Abbrechen</button><button class="btn primary" value="ok" id="dlgOk">Speichern</button></div></form></dialog>
+
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/qrcode.js"></script>
+<script>
+const C = window.LS_CONFIG;
+const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY);
+const $app = document.getElementById("app");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const dt = (iso) => iso ? new Date(iso).toLocaleString("de-AT", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
+const d8 = (iso) => iso ? new Date(iso + (iso.length === 10 ? "T00:00" : "")).toLocaleDateString("de-AT") : "–";
+const toast = (m) => { const t = document.getElementById("toast"); t.textContent = m; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), 2600); };
+const must = ({ data, error }) => { if (error) { toast("Fehler: " + error.message); throw error; } return data; };
+const appUrl = () => localStorage.getItem("ls_app_url") || new URL("index.html", location.href).href.replace(/index\.html$/, "");
+
+let S = { study: null, studies: [], tab: "overview", cohorts: [], prompts: [] };
+const TABS = [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["cohorts", "Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"], ["responses", "Antworten"], ["export", "Export"], ["study", "Studie"]];
+const QTYPES = { audio: "Audio-Antwort", text: "Freitext", scale: "Skala", choice: "Einfachauswahl" };
+
+// ---------- Dialog-Helfer ----------
+function dialog({ eyebrow = "", title, html, ok = "Speichern", onOpen, onOk }) {
+  const d = document.getElementById("dlg");
+  document.getElementById("dlgEyebrow").textContent = eyebrow;
+  document.getElementById("dlgTitle").textContent = title;
+  document.getElementById("dlgBody").innerHTML = html;
+  document.getElementById("dlgOk").textContent = ok;
+  onOpen?.(document.getElementById("dlgBody"));
+  d.showModal();
+  d.onclose = null;
+  document.getElementById("dlgForm").onsubmit = async (e) => {
+    if (e.submitter?.value !== "ok") return;
+    e.preventDefault();
+    try { const r = await onOk(document.getElementById("dlgBody")); if (r !== false) d.close(); } catch (err) { console.error(err); }
+  };
+}
+const val = (root, sel) => root.querySelector(sel)?.value?.trim() ?? "";
+
+// ---------- Auth ----------
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return showLogin();
+  const { data: r } = await sb.from("esm_researchers").select("user_id").eq("user_id", session.user.id).maybeSingle();
+  if (!r) { $app.innerHTML = `<div class="login"><h1>Kein <em>Zugriff</em></h1><p class="muted">Das Konto ${esc(session.user.email)} ist nicht als Forschende:r freigeschaltet.</p><button class="btn ghost" id="lo">Abmelden</button></div>`; document.getElementById("lo").onclick = async () => { await sb.auth.signOut(); boot(); }; return; }
+  S.user = session.user;
+  await loadStudies();
+  render();
+}
+function showLogin(msg) {
+  $app.innerHTML = `<div class="login">
+    <div class="eyebrow">Forschungsbereich</div><h1>Lernspuren <em>Studien</em>zentrale</h1>
+    <p class="muted">Anmeldung mit deinem Supabase-Konto.</p>
+    <form id="lf"><label class="field"><span>E-Mail</span><input id="em" type="email" required autocomplete="username"></label>
+    <label class="field"><span>Passwort</span><input id="pw" type="password" autocomplete="current-password"></label>
+    ${msg ? `<div class="notice ${msg.ok ? "ok" : "err"}" style="margin-bottom:14px">${esc(msg.t)}</div>` : ""}
+    <div class="row"><button class="btn primary">Anmelden</button><button class="btn ghost" type="button" id="ml">Login-Link per Mail</button></div></form></div>`;
+  document.getElementById("lf").onsubmit = async (e) => {
+    e.preventDefault();
+    const { error } = await sb.auth.signInWithPassword({ email: val(document, "#em"), password: document.getElementById("pw").value });
+    error ? showLogin({ t: "Anmeldung fehlgeschlagen: " + error.message }) : boot();
+  };
+  document.getElementById("ml").onclick = async () => {
+    const email = val(document, "#em"); if (!email) return toast("Bitte E-Mail eingeben");
+    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: location.href.split("#")[0], shouldCreateUser: false } });
+    showLogin(error ? { t: error.message } : { t: "Link verschickt – bitte Postfach prüfen.", ok: true });
+  };
+}
+sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_IN" && !S.user) boot(); });
+
+async function loadStudies() {
+  S.studies = must(await sb.from("esm_studies").select("*").order("created_at"));
+  const saved = localStorage.getItem("ls_study");
+  S.study = S.studies.find((s) => s.id === saved) || S.studies[0] || null;
+  if (S.study) await loadStudyMeta();
+}
+async function loadStudyMeta() {
+  [S.cohorts, S.prompts] = await Promise.all([
+    sb.from("esm_cohorts").select("*").eq("study_id", S.study.id).order("start_date", { nullsFirst: false }).then(must),
+    sb.from("esm_prompts").select("*").eq("study_id", S.study.id).order("sort").order("created_at").then(must),
+  ]);
+}
+
+// ---------- Rahmen ----------
+function render() {
+  $app.innerHTML = `<div class="shell">
+    <aside>
+      <div class="brand"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3"/><circle cx="16" cy="16" r="3.2" fill="#FF9E1B"/></svg>Lernspuren</div>
+      <label class="field" style="margin:0"><span>Studie</span><select id="studySel">${S.studies.map((s) => `<option value="${s.id}" ${s.id === S.study?.id ? "selected" : ""}>${esc(s.title)}</option>`).join("")}<option value="__new">+ Neue Studie …</option></select></label>
+      <nav>${TABS.map(([k, l], i) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}"><span class="n">${String(i + 1).padStart(2, "0")}</span>${l}</button>`).join("")}</nav>
+      <div style="margin-top:auto" class="small muted">${esc(S.user.email)}<br><a href="#" id="logout">Abmelden</a></div>
+    </aside>
+    <main id="main"></main></div>`;
+  document.getElementById("studySel").onchange = async (e) => {
+    if (e.target.value === "__new") return editStudy(null);
+    S.study = S.studies.find((s) => s.id === e.target.value); localStorage.setItem("ls_study", S.study.id);
+    await loadStudyMeta(); render();
+  };
+  document.querySelectorAll("nav button").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+  document.getElementById("logout").onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); S.user = null; showLogin(); };
+  if (!S.study) { document.getElementById("main").innerHTML = `<h1>Erste <em>Studie</em> anlegen</h1><p class="muted">Lege eine Studie an, um Kohorten, Abfragen und Zeitpläne zu definieren.</p><button class="btn primary" id="ns">Studie anlegen</button>`; document.getElementById("ns").onclick = () => editStudy(null); return; }
+  ({ overview, participants, cohorts, prompts, schedule, responses, exportTab, study: studyTab })[S.tab === "export" ? "exportTab" : S.tab]();
+}
+const M = () => document.getElementById("main");
+const head = (eyebrow, title, actions = "") => `<div class="head"><div><div class="eyebrow">${esc(eyebrow)}</div><h1>${title}</h1></div><div class="row noprint">${actions}</div></div>`;
+
+// ---------- 01 Übersicht ----------
+async function overview() {
+  M().innerHTML = head(S.study.title, "Studien<em>übersicht</em>") + `<p class="muted">Lade …</p>`;
+  const nowIso = new Date().toISOString();
+  const [parts, dels, resp] = await Promise.all([
+    sb.from("esm_participants").select("id, code, label, active, last_seen, cohort_id, esm_push_subscriptions(id)").eq("study_id", S.study.id).then(must),
+    sb.from("esm_deliveries").select("participant_id, completed_at, due_at, esm_participants!inner(study_id)").eq("esm_participants.study_id", S.study.id).lte("due_at", nowIso).then(must),
+    sb.from("esm_responses").select("submission_id, audio_seconds, created_at, participant_id, esm_participants!inner(study_id)").eq("esm_participants.study_id", S.study.id).then(must),
+  ]);
+  const done = dels.filter((d) => d.completed_at).length;
+  const subs = new Set(resp.map((r) => r.submission_id)).size;
+  const audioMin = Math.round(resp.reduce((a, r) => a + (+r.audio_seconds || 0), 0) / 60);
+  const per = parts.map((p) => {
+    const mine = dels.filter((d) => d.participant_id === p.id);
+    const c = mine.filter((d) => d.completed_at).length;
+    return { ...p, due: mine.length, done: c, rate: mine.length ? c / mine.length : null, entries: new Set(resp.filter((r) => r.participant_id === p.id).map((r) => r.submission_id)).size };
+  }).sort((a, b) => (a.rate ?? 2) - (b.rate ?? 2));
+  M().innerHTML = head(S.study.title, "Studien<em>übersicht</em>") + `
+    <div class="grid g4">
+      <div class="card kpi"><span>Teilnehmende aktiv</span><b>${parts.filter((p) => p.active).length}</b></div>
+      <div class="card kpi"><span>Compliance</span><b>${dels.length ? Math.round(done / dels.length * 100) + " %" : "–"}</b><span>${done} / ${dels.length} fällige</span></div>
+      <div class="card kpi"><span>Einträge</span><b>${subs}</b></div>
+      <div class="card kpi"><span>Audio gesamt</span><b>${audioMin} min</b></div>
+    </div>
+    <h3 style="margin:30px 0 12px">Compliance je <em>Teilnehmer:in</em></h3>
+    <div class="tbl"><table><thead><tr><th>Code</th><th>Bezeichnung</th><th>Beantwortet</th><th>Quote</th><th>Einträge</th><th>Push</th><th>Zuletzt aktiv</th></tr></thead><tbody>
+    ${per.map((p) => `<tr><td class="mono">${esc(p.code)}</td><td>${esc(p.label || "")}${p.active ? "" : ' <span class="pill err">inaktiv</span>'}</td><td>${p.done} / ${p.due}</td>
+      <td><div class="row"><div class="bar"><i style="width:${Math.round((p.rate ?? 0) * 100)}%"></i></div><span class="mono small">${p.rate == null ? "–" : Math.round(p.rate * 100) + "%"}</span></div></td>
+      <td>${p.entries}</td><td>${p.esm_push_subscriptions.length ? '<span class="pill ok">an</span>' : '<span class="pill">aus</span>'}</td><td>${dt(p.last_seen)}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Noch keine Teilnehmenden.</td></tr>`}
+    </tbody></table></div>`;
+}
+
+// ---------- 02 Teilnehmende ----------
+async function participants() {
+  const list = must(await sb.from("esm_participants").select("*, esm_push_subscriptions(id)").eq("study_id", S.study.id).order("created_at"));
+  const coh = Object.fromEntries(S.cohorts.map((c) => [c.id, c]));
+  M().innerHTML = head(S.study.title, "Teil<em>nehmende</em>", `<button class="btn ghost" id="print">Einladungsblätter</button><button class="btn primary" id="add">Codes erzeugen</button>`) + `
+    <p class="small muted">App-Link für Einladungen: <span class="mono">${esc(appUrl())}</span> · <a href="#" id="setUrl">ändern</a></p>
+    <div class="tbl"><table><thead><tr><th>Code</th><th>Bezeichnung</th><th>Kohorte</th><th>Start</th><th>Push</th><th>Zuletzt aktiv</th><th>Status</th><th></th></tr></thead><tbody>
+    ${list.map((p) => `<tr data-id="${p.id}"><td class="mono">${esc(p.code)}</td><td>${esc(p.label || "")}</td><td>${esc(coh[p.cohort_id]?.name || "–")}</td>
+      <td>${d8(p.start_date || coh[p.cohort_id]?.start_date)}${p.start_date ? "" : ' <span class="muted small">(Kohorte)</span>'}</td>
+      <td>${p.esm_push_subscriptions.length ? '<span class="pill ok">an</span>' : '<span class="pill">aus</span>'}</td><td>${dt(p.last_seen)}</td>
+      <td>${p.active ? '<span class="pill ok">aktiv</span>' : '<span class="pill err">inaktiv</span>'}</td>
+      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="link">Link</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="8" class="muted">Noch keine Teilnehmenden – erzeuge Codes.</td></tr>`}
+    </tbody></table></div>`;
+  document.getElementById("setUrl").onclick = (e) => { e.preventDefault(); const u = prompt("Öffentliche Adresse der Teilnehmer-App (z. B. https://lernspuren.deine-domain.at/):", appUrl()); if (u) { localStorage.setItem("ls_app_url", u.endsWith("/") ? u : u + "/"); participants(); } };
+  document.getElementById("add").onclick = () => dialog({
+    eyebrow: "Teilnehmende", title: "Codes erzeugen", ok: "Erzeugen",
+    html: `<div class="row"><label class="field"><span>Anzahl</span><input id="n" type="number" min="1" max="200" value="10"></label>
+      <label class="field"><span>Kohorte</span><select id="c"><option value="">– keine –</option>${S.cohorts.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></label></div>
+      <div class="row"><label class="field"><span>Bezeichnung (Präfix, optional)</span><input id="l" placeholder="z. B. ANP25-"></label>
+      <label class="field"><span>Eigenes Startdatum (sonst Kohorte)</span><input id="s" type="date"></label></div>
+      <p class="small muted">Codes sind 8-stellig, ohne verwechselbare Zeichen. Klarnamen bitte nicht hier, sondern in einer getrennten, lokal gespeicherten Zuordnungsliste führen.</p>`,
+    onOk: async (b) => {
+      const n = Math.min(200, Math.max(1, +val(b, "#n") || 1)), pre = val(b, "#l");
+      const rows = Array.from({ length: n }, (_, i) => ({ study_id: S.study.id, cohort_id: val(b, "#c") || null, start_date: val(b, "#s") || null, label: pre ? pre + String(i + 1).padStart(2, "0") : null }));
+      must(await sb.from("esm_participants").insert(rows));
+      await sb.rpc("esm_generate_deliveries"); toast(`${n} Codes erzeugt`); participants();
+    },
+  });
+  document.getElementById("print").onclick = () => printInvites(list.filter((p) => p.active));
+  M().querySelectorAll("tr[data-id]").forEach((tr) => tr.querySelectorAll("button").forEach((b) => b.onclick = () => {
+    const p = list.find((x) => x.id === tr.dataset.id);
+    if (b.dataset.a === "link") { navigator.clipboard.writeText(appUrl() + "?code=" + p.code); toast("Einladungslink kopiert"); return; }
+    dialog({
+      eyebrow: p.code, title: "Teilnehmer:in bearbeiten",
+      html: `<label class="field"><span>Bezeichnung</span><input id="l" value="${esc(p.label || "")}"></label>
+        <div class="row"><label class="field"><span>Kohorte</span><select id="c"><option value="">– keine –</option>${S.cohorts.map((c) => `<option value="${c.id}" ${c.id === p.cohort_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+        <label class="field"><span>Eigenes Startdatum</span><input id="s" type="date" value="${p.start_date || ""}"></label></div>
+        <label class="check"><input type="checkbox" id="a" ${p.active ? "checked" : ""}> aktiv (erhält Abfragen)</label>
+        <hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><button type="button" class="btn danger small" id="del">Teilnehmer:in inkl. aller Antworten löschen</button>`,
+      onOpen: (b) => b.querySelector("#del").onclick = async () => {
+        if (prompt(`Zum endgültigen Löschen den Code ${p.code} eingeben:`) !== p.code) return;
+        const { data: files } = await sb.from("esm_responses").select("audio_path").eq("participant_id", p.id).not("audio_path", "is", null);
+        if (files?.length) await sb.storage.from("esm-audio").remove(files.map((f) => f.audio_path));
+        must(await sb.from("esm_participants").delete().eq("id", p.id));
+        document.getElementById("dlg").close(); toast("Gelöscht"); participants();
+      },
+      onOk: async (b) => {
+        const startChanged = (val(b, "#s") || null) !== p.start_date || (val(b, "#c") || null) !== p.cohort_id;
+        must(await sb.from("esm_participants").update({ label: val(b, "#l") || null, cohort_id: val(b, "#c") || null, start_date: val(b, "#s") || null, active: b.querySelector("#a").checked }).eq("id", p.id));
+        if (startChanged) await sb.from("esm_deliveries").delete().eq("participant_id", p.id).is("completed_at", null).is("notified_at", null);
+        await sb.rpc("esm_generate_deliveries"); participants();
+      },
+    });
+  }));
+}
+function printInvites(list) {
+  const w = window.open("", "_blank");
+  const cards = list.map((p) => {
+    const q = qrcode(0, "M"); q.addData(appUrl() + "?code=" + p.code); q.make();
+    return `<div class="c"><div class="e">● ${esc(S.study.title)}</div><h2>Dein Zugang zu <em>Lernspuren</em></h2>
+      <div class="flex"><div>${q.createSvgTag(4, 0)}</div><div><p>QR-Code mit dem Handy scannen <b>oder</b> öffnen:</p><p class="m">${esc(appUrl())}</p><p>Dein persönlicher Code:</p><div class="code">${esc(p.code)}</div></div></div>
+      <p class="s">iPhone: In Safari auf „Teilen“ → „Zum Home-Bildschirm“, dann über das Symbol öffnen und Erinnerungen erlauben. Android: Menü → „App installieren“. Bitte den Code nicht weitergeben.</p></div>`;
+  }).join("");
+  w.document.write(`<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Einladungen</title><link rel="stylesheet" href="${new URL("style.css", location.href)}"><style>
+    body{background:#fff;color:#1F2A30;padding:20px} .c{border:1px solid #E4DED4;border-radius:14px;padding:22px;margin-bottom:18px;page-break-inside:avoid} .e{font:500 11px 'IBM Plex Mono';letter-spacing:.1em;text-transform:uppercase;color:#768692}
+    .e{color:#768692} .flex{display:flex;gap:22px;align-items:center} .flex svg{width:150px;height:150px} .code{font:500 30px 'IBM Plex Mono';letter-spacing:.2em} .m{font:500 13px 'IBM Plex Mono'} .s{font-size:12px;color:#4A5860;margin:12px 0 0}
+    @media print{.c{break-inside:avoid}}</style></head><body>${cards}<script>setTimeout(()=>print(),400)<\/script></body></html>`);
+  w.document.close();
+}
+
+// ---------- 03 Kohorten ----------
+function cohorts() {
+  M().innerHTML = head(S.study.title, "<em>Kohorten</em>", `<button class="btn primary" id="add">Kohorte anlegen</button>`) + `
+    <p class="small muted">Rollender Studieneinstieg: Jede Kohorte hat ein eigenes Startdatum. Zeitplaneinträge „relativ zum Start“ werden je Kohorte berechnet.</p>
+    <div class="tbl"><table><thead><tr><th>Name</th><th>Startdatum</th><th></th></tr></thead><tbody>
+    ${S.cohorts.map((c) => `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${d8(c.start_date)}</td><td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="3" class="muted">Noch keine Kohorten.</td></tr>`}
+    </tbody></table></div>`;
+  const edit = (c) => dialog({
+    eyebrow: "Kohorte", title: c ? "Kohorte bearbeiten" : "Neue Kohorte",
+    html: `<div class="row"><label class="field"><span>Name</span><input id="n" required value="${esc(c?.name || "")}" placeholder="z. B. ANP Jahrgang 2026"></label><label class="field"><span>Startdatum</span><input id="s" type="date" value="${c?.start_date || ""}"></label></div>
+      ${c ? `<button type="button" class="btn danger small" id="del">Kohorte löschen</button>` : ""}`,
+    onOpen: (b) => b.querySelector("#del")?.addEventListener("click", async () => { if (!confirm("Kohorte löschen? Teilnehmende bleiben erhalten, kohortenspezifische Zeitpläne werden entfernt.")) return; must(await sb.from("esm_cohorts").delete().eq("id", c.id)); document.getElementById("dlg").close(); await loadStudyMeta(); cohorts(); }),
+    onOk: async (b) => {
+      const row = { name: val(b, "#n"), start_date: val(b, "#s") || null, study_id: S.study.id };
+      if (c) {
+        must(await sb.from("esm_cohorts").update(row).eq("id", c.id));
+        if (row.start_date !== c.start_date) {
+          const ids = must(await sb.from("esm_participants").select("id").eq("cohort_id", c.id).is("start_date", null)).map((p) => p.id);
+          if (ids.length) await sb.from("esm_deliveries").delete().in("participant_id", ids).is("completed_at", null).is("notified_at", null);
+        }
+      } else must(await sb.from("esm_cohorts").insert(row));
+      await sb.rpc("esm_generate_deliveries"); await loadStudyMeta(); cohorts();
+    },
+  });
+  document.getElementById("add").onclick = () => edit(null);
+  M().querySelectorAll("tr[data-id] button").forEach((b) => b.onclick = () => edit(S.cohorts.find((c) => c.id === b.closest("tr").dataset.id)));
+}
+
+// ---------- 04 Abfragen ----------
+function prompts() {
+  M().innerHTML = head(S.study.title, "<em>Abfragen</em>", `<button class="btn primary" id="add">Abfrage anlegen</button>`) + `
+    <div class="grid g2">${S.prompts.map((p, i) => `<div class="card" data-id="${p.id}"><span class="num">${String(i + 1).padStart(2, "0")}</span>
+      <div class="eyebrow">${esc(p.phase || "ohne Phase")}</div><h3>${esc(p.title)}</h3>
+      <p class="small muted">${p.questions.map((q) => `${QTYPES[q.type] || q.type}`).join(" · ") || "keine Fragen"}</p>
+      <div class="row">${p.allow_self_start ? '<span class="pill orange">jederzeit startbar</span>' : '<span class="pill">nur nach Zeitplan</span>'}<span style="flex:1"></span><button class="btn ghost small" data-a="dup">Duplizieren</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></div></div>`).join("") || `<p class="muted">Noch keine Abfragen.</p>`}</div>`;
+  document.getElementById("add").onclick = () => editPrompt(null);
+  M().querySelectorAll(".card[data-id] button").forEach((b) => b.onclick = async () => {
+    const p = S.prompts.find((x) => x.id === b.closest(".card").dataset.id);
+    if (b.dataset.a === "dup") { const { id, created_at, ...rest } = p; must(await sb.from("esm_prompts").insert({ ...rest, title: p.title + " (Kopie)" })); await loadStudyMeta(); prompts(); }
+    else editPrompt(p);
+  });
+}
+function editPrompt(p) {
+  let qs = structuredClone(p?.questions || [{ id: "q1", type: "audio", label: "", required: true }]);
+  const qHtml = () => qs.map((q, i) => `<div class="qedit" data-i="${i}">
+      <div class="row"><span class="mono small muted">${String(i + 1).padStart(2, "0")}</span>
+        <select data-k="type" style="width:auto">${Object.entries(QTYPES).map(([k, l]) => `<option value="${k}" ${q.type === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label class="check"><input type="checkbox" data-k="required" ${q.required ? "checked" : ""}> Pflicht</label><span style="flex:1"></span>
+        <button type="button" class="btn ghost small" data-m="up">↑</button><button type="button" class="btn ghost small" data-m="down">↓</button><button type="button" class="btn ghost small" data-m="del">✕</button></div>
+      <label class="field" style="margin-top:10px"><span>Frage / Prompt</span><textarea data-k="label" style="min-height:64px">${esc(q.label)}</textarea></label>
+      <label class="field"><span>Hilfetext (optional)</span><input data-k="help" value="${esc(q.help || "")}"></label>
+      ${q.type === "scale" ? `<div class="row"><label class="field"><span>Min</span><input data-k="min" type="number" value="${q.min ?? 1}"></label><label class="field"><span>Max</span><input data-k="max" type="number" value="${q.max ?? 7}"></label><label class="field"><span>Label min</span><input data-k="min_label" value="${esc(q.min_label || "")}"></label><label class="field"><span>Label max</span><input data-k="max_label" value="${esc(q.max_label || "")}"></label></div>` : ""}
+      ${q.type === "choice" ? `<label class="field"><span>Optionen (eine pro Zeile)</span><textarea data-k="options" style="min-height:80px">${esc((q.options || []).join("\n"))}</textarea></label>` : ""}
+      ${q.type === "audio" ? `<label class="field"><span>Max. Aufnahmedauer (Minuten)</span><input data-k="max_minutes" type="number" min="1" max="30" value="${Math.round((q.max_seconds || 600) / 60)}"></label>` : ""}
+    </div>`).join("");
+  const sync = (b) => b.querySelectorAll(".qedit").forEach((el) => {
+    const q = qs[+el.dataset.i];
+    el.querySelectorAll("[data-k]").forEach((f) => {
+      const k = f.dataset.k;
+      if (k === "required") q.required = f.checked;
+      else if (k === "options") q.options = f.value.split("\n").map((s) => s.trim()).filter(Boolean);
+      else if (k === "min" || k === "max") q[k] = +f.value;
+      else if (k === "max_minutes") q.max_seconds = Math.max(1, +f.value) * 60;
+      else q[k] = f.value;
+    });
+  });
+  const wire = (b) => {
+    const box = b.querySelector("#qs"); box.innerHTML = qHtml();
+    box.querySelectorAll("select[data-k=type]").forEach((s) => s.onchange = () => { sync(b); wire(b); });
+    box.querySelectorAll("[data-m]").forEach((btn) => btn.onclick = () => {
+      sync(b); const i = +btn.closest(".qedit").dataset.i;
+      if (btn.dataset.m === "del") qs.splice(i, 1);
+      if (btn.dataset.m === "up" && i > 0) [qs[i - 1], qs[i]] = [qs[i], qs[i - 1]];
+      if (btn.dataset.m === "down" && i < qs.length - 1) [qs[i + 1], qs[i]] = [qs[i], qs[i + 1]];
+      wire(b);
+    });
+  };
+  dialog({
+    eyebrow: "Abfrage", title: p ? "Abfrage bearbeiten" : "Neue Abfrage",
+    html: `<div class="row"><label class="field"><span>Titel</span><input id="t" required value="${esc(p?.title || "")}" placeholder="z. B. Reflexion nach dem Kurstag"></label><label class="field"><span>Phase</span><input id="ph" value="${esc(p?.phase || "")}" placeholder="z. B. Kursphase / Follow-up 2 Mon."></label></div>
+      <label class="field"><span>Einleitung für Teilnehmende</span><textarea id="in" style="min-height:64px">${esc(p?.intro || "")}</textarea></label>
+      <div class="row" style="margin-bottom:16px"><label class="check"><input type="checkbox" id="ss" ${p?.allow_self_start ? "checked" : ""}> Teilnehmende dürfen diese Abfrage jederzeit selbst starten (Tagebuch-Eintrag)</label>
+      <label class="field" style="max-width:110px"><span>Reihenfolge</span><input id="so" type="number" value="${p?.sort ?? 0}"></label></div>
+      <div id="qs"></div><button type="button" class="btn ghost small" id="addq">+ Frage hinzufügen</button>
+      ${p ? `<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><button type="button" class="btn danger small" id="del">Abfrage löschen</button>` : ""}`,
+    onOpen: (b) => {
+      wire(b);
+      b.querySelector("#addq").onclick = () => { sync(b); qs.push({ id: "q" + (Math.max(0, ...qs.map((q) => +String(q.id).replace(/\D/g, "") || 0)) + 1), type: "text", label: "", required: false }); wire(b); };
+      b.querySelector("#del")?.addEventListener("click", async () => {
+        const { count } = await sb.from("esm_responses").select("id", { count: "exact", head: true }).eq("prompt_id", p.id);
+        if (!confirm(count ? `Es gibt ${count} Antworten zu dieser Abfrage. Die Antworten bleiben erhalten, die Abfrage und ihre Zeitpläne werden gelöscht. Fortfahren?` : "Abfrage und zugehörige Zeitpläne löschen?")) return;
+        must(await sb.from("esm_prompts").delete().eq("id", p.id)); document.getElementById("dlg").close(); await loadStudyMeta(); prompts();
+      });
+    },
+    onOk: async (b) => {
+      sync(b);
+      if (qs.some((q) => !q.label.trim())) { toast("Bitte alle Fragen ausfüllen"); return false; }
+      const row = { study_id: S.study.id, title: val(b, "#t"), phase: val(b, "#ph") || null, intro: val(b, "#in") || null, allow_self_start: b.querySelector("#ss").checked, sort: +val(b, "#so") || 0, questions: qs };
+      if (p) must(await sb.from("esm_prompts").update(row).eq("id", p.id)); else must(await sb.from("esm_prompts").insert(row));
+      await loadStudyMeta(); prompts();
+    },
+  });
+}
+
+// ---------- 05 Zeitplan ----------
+async function schedule() {
+  const list = must(await sb.from("esm_schedules").select("*").eq("study_id", S.study.id).order("fire_date", { nullsFirst: true }).order("day_offset").order("time_from"));
+  const pr = Object.fromEntries(S.prompts.map((p) => [p.id, p])), co = Object.fromEntries(S.cohorts.map((c) => [c.id, c]));
+  const when = (s) => s.fire_date ? d8(s.fire_date) : `Tag ${s.day_offset >= 0 ? "+" : ""}${s.day_offset} ab Start`;
+  const time = (s) => s.time_to ? `${s.time_from.slice(0, 5)}–${s.time_to.slice(0, 5)} (zufällig)` : s.time_from.slice(0, 5);
+  M().innerHTML = head(S.study.title, "<em>Zeit</em>plan", `<button class="btn ghost" id="regen">Zustellungen berechnen</button><button class="btn primary" id="add">Eintrag anlegen</button>`) + `
+    <p class="small muted">Feste Termine (z. B. Kurstage) oder relative Tage ab Start der Kohorte bzw. Teilnehmer:in (z. B. Follow-up nach 60 und 180 Tagen). Zeiten in Europe/Vienna. Änderungen betreffen nur noch nicht versendete Abfragen.</p>
+    <div class="tbl"><table><thead><tr><th>Bezeichnung</th><th>Abfrage</th><th>Gilt für</th><th>Wann</th><th>Uhrzeit</th><th>Wiederholung</th><th>Gültig</th><th>Erinnerung</th><th></th></tr></thead><tbody>
+    ${list.map((s) => `<tr data-id="${s.id}"><td>${esc(s.label || "")}</td><td>${esc(pr[s.prompt_id]?.title || "?")}</td><td>${esc(s.cohort_id ? co[s.cohort_id]?.name : "alle")}</td><td>${when(s)}</td><td class="mono small">${time(s)}</td>
+      <td>${s.repeat_count > 1 ? `${s.repeat_count}× alle ${s.repeat_every} Tag(e)` : "einmalig"}</td><td>${Math.round(s.expires_minutes / 60)} h</td><td>${s.reminder_minutes ? `nach ${s.reminder_minutes} min` : "–"}</td>
+      <td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Noch keine Zeitplaneinträge.</td></tr>`}
+    </tbody></table></div>`;
+  document.getElementById("regen").onclick = async () => { const n = must(await sb.rpc("esm_generate_deliveries")); toast(`${n} neue Zustellungen geplant`); };
+  const edit = (s) => {
+    if (!S.prompts.length) return toast("Bitte zuerst eine Abfrage anlegen");
+    dialog({
+      eyebrow: "Zeitplan", title: s ? "Eintrag bearbeiten" : "Neuer Eintrag",
+      html: `<div class="row"><label class="field"><span>Bezeichnung</span><input id="lb" value="${esc(s?.label || "")}" placeholder="z. B. Kurstag 1 / Follow-up 2 Monate"></label>
+        <label class="field"><span>Abfrage</span><select id="pr">${S.prompts.map((p) => `<option value="${p.id}" ${p.id === s?.prompt_id ? "selected" : ""}>${esc(p.title)}</option>`).join("")}</select></label></div>
+        <div class="row"><label class="field"><span>Gilt für Kohorte</span><select id="co"><option value="">alle</option>${S.cohorts.map((c) => `<option value="${c.id}" ${c.id === s?.cohort_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+        <label class="field"><span>Art</span><select id="md"><option value="rel" ${s?.fire_date ? "" : "selected"}>relativ zum Start</option><option value="abs" ${s?.fire_date ? "selected" : ""}>festes Datum</option></select></label>
+        <label class="field" id="relF"><span>Tag ab Start (0 = Starttag)</span><input id="off" type="number" value="${s?.day_offset ?? 0}"></label>
+        <label class="field" id="absF"><span>Datum</span><input id="fd" type="date" value="${s?.fire_date || ""}"></label></div>
+        <div class="row"><label class="field"><span>Uhrzeit</span><input id="tf" type="time" value="${s?.time_from?.slice(0, 5) || "18:00"}"></label>
+        <label class="field"><span>bis (optional, Zufallsfenster)</span><input id="tt" type="time" value="${s?.time_to?.slice(0, 5) || ""}"></label>
+        <label class="field"><span>Anzahl Wiederholungen</span><input id="rc" type="number" min="1" value="${s?.repeat_count ?? 1}"></label>
+        <label class="field"><span>alle … Tage</span><input id="re" type="number" min="1" value="${s?.repeat_every ?? 1}"></label></div>
+        <div class="row"><label class="field"><span>Beantwortbar für (Stunden)</span><input id="ex" type="number" min="1" value="${Math.round((s?.expires_minutes ?? 1440) / 60)}"></label>
+        <label class="field"><span>Erinnerung nach (Minuten, leer = keine)</span><input id="rm" type="number" min="5" value="${s?.reminder_minutes ?? 120}"></label></div>
+        ${s ? `<button type="button" class="btn danger small" id="del">Eintrag löschen</button>` : ""}`,
+      onOpen: (b) => {
+        const t = () => { const abs = b.querySelector("#md").value === "abs"; b.querySelector("#absF").classList.toggle("hidden", !abs); b.querySelector("#relF").classList.toggle("hidden", abs); };
+        b.querySelector("#md").onchange = t; t();
+        b.querySelector("#del")?.addEventListener("click", async () => { if (!confirm("Eintrag löschen? Bereits gegebene Antworten bleiben erhalten.")) return; must(await sb.from("esm_schedules").delete().eq("id", s.id)); document.getElementById("dlg").close(); schedule(); });
+      },
+      onOk: async (b) => {
+        const abs = val(b, "#md") === "abs";
+        if (abs && !val(b, "#fd")) { toast("Bitte Datum wählen"); return false; }
+        const row = { study_id: S.study.id, label: val(b, "#lb") || null, prompt_id: val(b, "#pr"), cohort_id: val(b, "#co") || null,
+          fire_date: abs ? val(b, "#fd") : null, day_offset: abs ? null : +val(b, "#off") || 0, time_from: val(b, "#tf") || "18:00", time_to: val(b, "#tt") || null,
+          repeat_count: Math.max(1, +val(b, "#rc") || 1), repeat_every: Math.max(1, +val(b, "#re") || 1),
+          expires_minutes: Math.max(1, +val(b, "#ex") || 24) * 60, reminder_minutes: val(b, "#rm") ? +val(b, "#rm") : null };
+        if (s) {
+          must(await sb.from("esm_schedules").update(row).eq("id", s.id));
+          await sb.from("esm_deliveries").delete().eq("schedule_id", s.id).is("completed_at", null).is("notified_at", null);
+        } else must(await sb.from("esm_schedules").insert(row));
+        const n = must(await sb.rpc("esm_generate_deliveries")); toast(`Gespeichert · ${n} Zustellungen geplant`); schedule();
+      },
+    });
+  };
+  document.getElementById("add").onclick = () => edit(null);
+  M().querySelectorAll("tr[data-id] button").forEach((b) => b.onclick = () => edit(list.find((s) => s.id === b.closest("tr").dataset.id)));
+}
+
+// ---------- 06 Antworten ----------
+async function responses() {
+  const parts = must(await sb.from("esm_participants").select("id, code, label").eq("study_id", S.study.id).order("code"));
+  const f = S.rf || (S.rf = { p: "", pr: "", from: "", to: "" });
+  M().innerHTML = head(S.study.title, "<em>Antworten</em>") + `
+    <div class="row noprint" style="margin-bottom:18px">
+      <label class="field"><span>Teilnehmer:in</span><select id="fp"><option value="">alle</option>${parts.map((p) => `<option value="${p.id}" ${f.p === p.id ? "selected" : ""}>${esc(p.code)} ${esc(p.label || "")}</option>`).join("")}</select></label>
+      <label class="field"><span>Abfrage</span><select id="fpr"><option value="">alle</option>${S.prompts.map((p) => `<option value="${p.id}" ${f.pr === p.id ? "selected" : ""}>${esc(p.title)}</option>`).join("")}</select></label>
+      <label class="field"><span>von</span><input id="ff" type="date" value="${f.from}"></label><label class="field"><span>bis</span><input id="ft" type="date" value="${f.to}"></label></div>
+    <div id="rl"><p class="muted">Lade …</p></div>`;
+  ["fp", "fpr", "ff", "ft"].forEach((id) => document.getElementById(id).onchange = () => { S.rf = { p: val(document, "#fp"), pr: val(document, "#fpr"), from: val(document, "#ff"), to: val(document, "#ft") }; responses(); });
+  let q = sb.from("esm_responses").select("*, esm_participants!inner(code, label, study_id), esm_prompts(title, phase)").eq("esm_participants.study_id", S.study.id).order("created_at", { ascending: false }).limit(1000);
+  if (f.p) q = q.eq("participant_id", f.p); if (f.pr) q = q.eq("prompt_id", f.pr);
+  if (f.from) q = q.gte("created_at", f.from); if (f.to) q = q.lt("created_at", new Date(new Date(f.to).getTime() + 864e5).toISOString());
+  const rows = must(await q);
+  const groups = new Map(); rows.forEach((r) => { if (!groups.has(r.submission_id)) groups.set(r.submission_id, []); groups.get(r.submission_id).push(r); });
+  const order = (r) => { const pr = S.prompts.find((p) => p.id === r.prompt_id); return pr ? pr.questions.findIndex((q) => q.id === r.question_id) : 0; };
+  document.getElementById("rl").innerHTML = groups.size ? [...groups.values()].map((g) => {
+    const h = g[0]; g.sort((a, b) => order(a) - order(b));
+    return `<div class="sub"><div class="row" style="margin-bottom:10px"><span class="pill orange mono">${esc(h.esm_participants.code)}</span><b>${esc(h.esm_prompts?.title || "gelöschte Abfrage")}</b>${h.delivery_id ? "" : '<span class="pill">selbst gestartet</span>'}<span style="flex:1"></span><span class="small muted">${dt(h.created_at)}</span></div>
+      ${g.map((r) => `<div class="ans"><div class="qlabel">${esc(r.question_label)}</div>
+        ${r.audio_path ? `<div class="row"><button class="btn ghost small" data-play="${esc(r.audio_path)}">▶ Audio laden</button><span class="mono small muted">${r.audio_seconds ? Math.floor(r.audio_seconds / 60) + ":" + String(Math.round(r.audio_seconds % 60)).padStart(2, "0") + " min" : ""}</span><span class="aud"></span></div>
+          <label class="field" style="margin:10px 0 0"><span>Transkript</span><textarea data-tr="${r.id}" style="min-height:70px" placeholder="Transkript einfügen …">${esc(r.transcript || "")}</textarea></label>`
+        : r.value_num != null ? `<span class="pill">${esc(r.value_num)}</span>` : `<div style="white-space:pre-wrap">${esc(r.value_text)}</div>`}</div>`).join("")}</div>`;
+  }).join("") + (rows.length === 1000 ? `<p class="small muted">Anzeige auf 1000 Antworten begrenzt – bitte Filter nutzen oder exportieren.</p>` : "") : `<p class="muted">Keine Antworten für diese Auswahl.</p>`;
+  M().querySelectorAll("[data-play]").forEach((b) => b.onclick = async () => {
+    const { data, error } = await sb.storage.from("esm-audio").createSignedUrl(b.dataset.play, 3600);
+    if (error) return toast("Audio nicht verfügbar");
+    b.nextElementSibling.nextElementSibling.innerHTML = `<audio controls autoplay src="${data.signedUrl}" style="height:36px"></audio>`; b.remove();
+  });
+  M().querySelectorAll("[data-tr]").forEach((t) => t.onchange = async () => { must(await sb.from("esm_responses").update({ transcript: t.value || null }).eq("id", t.dataset.tr)); toast("Transkript gespeichert"); });
+}
+
+// ---------- 07 Export ----------
+function exportTab() {
+  M().innerHTML = head(S.study.title, "<em>Export</em>") + `
+    <div class="grid g3">
+      <div class="card"><span class="num">01</span><h3>Antworten <em>CSV</em></h3><p class="small muted">Langformat: eine Zeile pro Antwort, inkl. Code, Kohorte, Abfrage, Phase, Zeitpunkt, Text/Skalenwert, Audiodatei und Transkript. Öffnet direkt in Excel/SPSS/MAXQDA.</p><button class="btn primary" id="e1">CSV herunterladen</button></div>
+      <div class="card"><span class="num">02</span><h3>Compliance <em>CSV</em></h3><p class="small muted">Alle geplanten Zustellungen mit Fälligkeit, Benachrichtigung, Erinnerung und Beantwortung – für Rücklauf- und Drop-out-Analysen.</p><button class="btn primary" id="e2">CSV herunterladen</button></div>
+      <div class="card"><span class="num">03</span><h3>Audio <em>ZIP</em></h3><p class="small muted">Alle Audioantworten mit sprechenden Dateinamen (Code_Datum_Abfrage_Frage) plus Antworten-CSV – direkt für die lokale Transkription.</p><button class="btn primary" id="e3">ZIP erstellen</button><div id="zp" class="small muted" style="margin-top:8px"></div></div>
+    </div>`;
+  document.getElementById("e1").onclick = async () => download(`${slug(S.study.title)}_antworten_${today()}.csv`, await responsesCsv());
+  document.getElementById("e2").onclick = async () => {
+    const rows = must(await sb.from("esm_deliveries").select("due_at, expires_at, notified_at, reminded_at, completed_at, occurrence, esm_participants!inner(code, label, study_id, cohort_id), esm_prompts(title, phase), esm_schedules(label)").eq("esm_participants.study_id", S.study.id).order("due_at"));
+    const co = Object.fromEntries(S.cohorts.map((c) => [c.id, c.name]));
+    download(`${slug(S.study.title)}_compliance_${today()}.csv`, csv([["code", "bezeichnung", "kohorte", "zeitplan", "wiederholung", "abfrage", "phase", "faellig", "ablauf", "benachrichtigt", "erinnert", "beantwortet", "status"],
+      ...rows.map((r) => [r.esm_participants.code, r.esm_participants.label, co[r.esm_participants.cohort_id], r.esm_schedules?.label, r.occurrence + 1, r.esm_prompts?.title, r.esm_prompts?.phase, r.due_at, r.expires_at, r.notified_at, r.reminded_at, r.completed_at,
+        r.completed_at ? "beantwortet" : new Date(r.due_at) > new Date() ? "geplant" : new Date(r.expires_at) < new Date() ? "verpasst" : "offen"])]));
+  };
+  document.getElementById("e3").onclick = async () => {
+    const z = new JSZip(), rows = await responseRows(), audio = rows.filter((r) => r.audio_path), zp = document.getElementById("zp");
+    z.file("antworten.csv", "﻿" + toCsvRows(rows));
+    for (let i = 0; i < audio.length; i++) {
+      zp.textContent = `Lade Audio ${i + 1} / ${audio.length} …`;
+      const { data, error } = await sb.storage.from("esm-audio").download(audio[i].audio_path);
+      if (!error) z.file("audio/" + audio[i].audio_file, data);
+    }
+    zp.textContent = "Packe ZIP …";
+    const blob = await z.generateAsync({ type: "blob" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${slug(S.study.title)}_audio_${today()}.zip`; a.click(); zp.textContent = `${audio.length} Audiodateien exportiert.`;
+  };
+}
+async function responseRows() {
+  const rows = [];
+  for (let from = 0; ; from += 1000) {
+    const batch = must(await sb.from("esm_responses").select("*, esm_participants!inner(code, label, study_id, cohort_id), esm_prompts(title, phase), esm_deliveries(due_at)").eq("esm_participants.study_id", S.study.id).order("created_at").range(from, from + 999));
+    rows.push(...batch); if (batch.length < 1000) break;
+  }
+  const co = Object.fromEntries(S.cohorts.map((c) => [c.id, c.name]));
+  return rows.map((r) => ({ ...r, cohort: co[r.esm_participants.cohort_id] || "",
+    audio_file: r.audio_path ? `${r.esm_participants.code}_${r.created_at.slice(0, 10)}_${slug(r.esm_prompts?.title || "abfrage")}_${r.question_id}_${r.submission_id.slice(0, 6)}.${r.audio_path.split(".").pop()}` : "" }));
+}
+const toCsvRows = (rows) => csv([["submission_id", "code", "bezeichnung", "kohorte", "abfrage", "phase", "ausgeloest", "faellig", "beantwortet_am", "frage_id", "frage", "typ", "text", "wert", "audiodatei", "audio_sekunden", "transkript"],
+  ...rows.map((r) => [r.submission_id, r.esm_participants.code, r.esm_participants.label, r.cohort, r.esm_prompts?.title, r.esm_prompts?.phase, r.delivery_id ? "zeitplan" : "selbst", r.esm_deliveries?.due_at, r.created_at, r.question_id, r.question_label, r.question_type, r.value_text, r.value_num, r.audio_file, r.audio_seconds, r.transcript])], true);
+async function responsesCsv() { return toCsvRows(await responseRows()); }
+function csv(rows, raw) { const s = rows.map((r) => r.map((v) => v == null ? "" : /[;"\n\r]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v)).join(";")).join("\r\n"); return s; }
+function download(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" })); a.download = name; a.click(); }
+const slug = (s) => String(s).normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
+const today = () => new Date().toISOString().slice(0, 10);
+
+// ---------- 08 Studie ----------
+function studyTab() {
+  M().innerHTML = head("Einstellungen", "Studie <em>bearbeiten</em>") + `<div class="card" style="max-width:720px">
+    <label class="field"><span>Titel</span><input id="t" value="${esc(S.study.title)}"></label>
+    <label class="field"><span>Interne Beschreibung</span><textarea id="d">${esc(S.study.description || "")}</textarea></label>
+    <label class="field"><span>Begrüßungstext in der App</span><textarea id="w">${esc(S.study.welcome_text || "")}</textarea></label>
+    <label class="check" style="margin-bottom:18px"><input type="checkbox" id="a" ${S.study.active ? "checked" : ""}> Studie aktiv (Teilnehmende können sich anmelden und erhalten Abfragen)</label>
+    <div class="row"><button class="btn primary" id="sv">Speichern</button><span style="flex:1"></span><button class="btn danger small" id="del">Studie löschen</button></div></div>`;
+  document.getElementById("sv").onclick = async () => {
+    must(await sb.from("esm_studies").update({ title: val(document, "#t"), description: val(document, "#d") || null, welcome_text: val(document, "#w") || null, active: document.getElementById("a").checked }).eq("id", S.study.id));
+    await loadStudies(); toast("Gespeichert"); render();
+  };
+  document.getElementById("del").onclick = async () => {
+    if (prompt(`Löscht die Studie mit ALLEN Teilnehmenden, Antworten und Audios. Zum Bestätigen den Titel eingeben:\n${S.study.title}`) !== S.study.title) return;
+    for (let more = true; more;) {
+      const { data } = await sb.storage.from("esm-audio").list(S.study.id, { limit: 100 });
+      more = false;
+      for (const dir of data || []) { const { data: f } = await sb.storage.from("esm-audio").list(`${S.study.id}/${dir.name}`, { limit: 1000 }); if (f?.length) await sb.storage.from("esm-audio").remove(f.map((x) => `${S.study.id}/${dir.name}/${x.name}`)); }
+    }
+    must(await sb.from("esm_studies").delete().eq("id", S.study.id)); localStorage.removeItem("ls_study"); await loadStudies(); S.tab = "overview"; render();
+  };
+}
+function editStudy() {
+  dialog({ eyebrow: "Studie", title: "Neue Studie", html: `<label class="field"><span>Titel</span><input id="t" required></label><label class="field"><span>Begrüßungstext in der App</span><textarea id="w"></textarea></label>`,
+    onOk: async (b) => { const s = must(await sb.from("esm_studies").insert({ title: val(b, "#t"), welcome_text: val(b, "#w") || null }).select().single()); localStorage.setItem("ls_study", s.id); await loadStudies(); S.tab = "cohorts"; render(); } });
+  document.getElementById("dlg").addEventListener("close", () => { const sel = document.getElementById("studySel"); if (sel && S.study) sel.value = S.study.id; }, { once: true });
+}
+
+boot();
+</script>
+</body>
+</html>

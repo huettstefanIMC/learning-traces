@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FAF7F2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161D22" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lernspuren">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Lernspuren</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+<style>
+  .wrap { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 28px) 20px calc(env(safe-area-inset-bottom) + 40px); }
+  header.top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
+  .brand { display: flex; align-items: center; gap: 10px; font: 500 13px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-2); }
+  .brand svg { width: 28px; height: 28px; }
+  .stack > * + * { margin-top: 14px; }
+  .code-input { font: 500 26px var(--mono); letter-spacing: .25em; text-align: center; text-transform: uppercase; padding: 16px; }
+  .task { display: block; width: 100%; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+  .task:hover { border-color: var(--orange); }
+  .task .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 12px; }
+  .stat b { display: block; font: 500 26px var(--serif); }
+  .stat span { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .q { padding: 20px; }
+  .q + .q { margin-top: 14px; }
+  .q-label { font: 500 19px/1.35 var(--serif); margin-bottom: 14px; }
+  .q-label .req { color: var(--orange); }
+  .scale { display: flex; gap: 6px; }
+  .scale button { flex: 1; min-width: 0; padding: 12px 0; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 500 16px var(--mono); cursor: pointer; }
+  .scale button.on { background: var(--orange); border-color: var(--orange); color: #1F2A30; }
+  .scale-labels { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .choices button { display: block; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font: 400 16px var(--sans); cursor: pointer; }
+  .choices button.on { border-color: var(--orange); background: var(--orange-soft); }
+  .rec { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 8px 0; }
+  .rec-btn { width: 84px; height: 84px; border-radius: 50%; border: 0; cursor: pointer; background: var(--orange); display: grid; place-items: center; position: relative; }
+  .rec-btn svg { width: 34px; height: 34px; }
+  .rec-btn.live { background: var(--err); animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(179,38,30,.45);} 70% { box-shadow: 0 0 0 18px rgba(179,38,30,0);} 100% { box-shadow: 0 0 0 0 rgba(179,38,30,0);} }
+  .rec-time { font: 500 18px var(--mono); }
+  .rec audio { width: 100%; }
+  .sticky { position: sticky; bottom: 0; padding: 16px 0 calc(env(safe-area-inset-bottom) + 8px); background: linear-gradient(transparent, var(--bg) 30%); }
+  .done-mark { width: 72px; height: 72px; border-radius: 50%; background: var(--ok-soft); display: grid; place-items: center; margin: 10px 0 20px; }
+  .orbit { position: fixed; right: -120px; top: -120px; width: 340px; height: 340px; pointer-events: none; opacity: .55; z-index: -1; }
+</style>
+</head>
+<body>
+<svg class="orbit" viewBox="0 0 340 340" aria-hidden="true"><g fill="none" stroke="var(--line)" stroke-width="1"><circle cx="170" cy="170" r="60"/><circle cx="170" cy="170" r="105" stroke-dasharray="2 6"/><circle cx="170" cy="170" r="150"/></g><circle cx="275" cy="170" r="5" fill="var(--orange)"/><circle cx="80" cy="250" r="4" fill="var(--slate)"/></svg>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3"/><circle cx="16" cy="16" r="3.2" fill="#FF9E1B"/></svg>Lernspuren</div>
+    <button id="logoutBtn" class="btn ghost small hidden" type="button">Abmelden</button>
+  </header>
+  <main id="view" aria-live="polite"></main>
+</div>
+<script src="config.js"></script>
+<script>
+const C = window.LS_CONFIG;
+const $view = document.getElementById("view");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (iso) => new Date(iso).toLocaleString("de-AT", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let state = null;
+let code = localStorage.getItem("ls_code");
+
+const urlCode = new URLSearchParams(location.search).get("code");
+if (urlCode) { code = urlCode.toUpperCase(); localStorage.setItem("ls_code", code); history.replaceState(null, "", location.pathname); }
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+async function api(body) {
+  const r = await fetch(C.API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Verbindung fehlgeschlagen");
+  return j;
+}
+
+function showLogin(msg) {
+  document.getElementById("logoutBtn").classList.add("hidden");
+  $view.innerHTML = `
+    <div class="eyebrow">Studienzugang</div>
+    <h1>Willkommen bei <em>Lernspuren</em></h1>
+    <p class="muted">Gib deinen persönlichen Teilnahmecode ein. Du findest ihn auf deinem Einladungsblatt.</p>
+    <form id="loginForm" class="stack" autocomplete="off">
+      <input id="codeIn" class="code-input" maxlength="12" placeholder="CODE" inputmode="text" autocapitalize="characters" spellcheck="false" aria-label="Teilnahmecode" value="${esc(code || "")}">
+      ${msg ? `<div class="notice err">${esc(msg)}</div>` : ""}
+      <button class="btn primary block" type="submit">Weiter</button>
+    </form>
+    <p class="small muted" style="margin-top:28px">Deine Antworten werden pseudonym unter deinem Code gespeichert (Server in der EU). Dein Name wird in der App nicht erfasst.</p>`;
+  document.getElementById("loginForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const v = document.getElementById("codeIn").value.trim().toUpperCase();
+    if (!v) return;
+    code = v; await load();
+  };
+}
+
+async function load() {
+  $view.innerHTML = `<p class="muted">Lade …</p>`;
+  try {
+    state = await api({ action: "login", code });
+    localStorage.setItem("ls_code", code);
+    showHome();
+  } catch (e) {
+    localStorage.removeItem("ls_code");
+    showLogin(e.message);
+  }
+}
+
+async function pushStatus() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return isIOS && !standalone ? "ios-install" : "unsupported";
+  if (Notification.permission === "denied") return "denied";
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  return sub ? "on" : "off";
+}
+
+function b64ToU8(b64) {
+  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
+}
+
+async function enablePush() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") throw new Error("Benachrichtigungen wurden nicht erlaubt.");
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(state.vapid_public) });
+    await api({ action: "subscribe", code, subscription: sub.toJSON() });
+    showHome();
+  } catch (e) { alert(e.message || "Erinnerungen konnten nicht aktiviert werden."); }
+}
+
+async function showHome() {
+  document.getElementById("logoutBtn").classList.remove("hidden");
+  const s = state;
+  const ps = await pushStatus().catch(() => "unsupported");
+  const pushBox = {
+    on: `<div class="notice ok small">Erinnerungen sind auf diesem Gerät aktiv.</div>`,
+    off: `<div class="card"><h3>Erinnerungen <em>aktivieren</em></h3><p class="small muted">Damit du keine Abfrage verpasst, schicken wir dir eine kurze Benachrichtigung, sobald etwas offen ist.</p><button id="pushBtn" class="btn primary">Erinnerungen erlauben</button></div>`,
+    denied: `<div class="notice small">Benachrichtigungen sind in den Geräteeinstellungen blockiert. Schau bitte regelmäßig hier vorbei oder erlaube sie in den Einstellungen.</div>`,
+    "ios-install": `<div class="card"><h3>Zum <em>Home-Bildschirm</em> hinzufügen</h3><p class="small muted">Auf dem iPhone funktionieren Erinnerungen nur, wenn Lernspuren als App installiert ist: Tippe in Safari auf <b>Teilen</b> und dann auf <b>Zum Home-Bildschirm</b>. Öffne Lernspuren danach über das neue Symbol.</p></div>`,
+    unsupported: `<div class="notice small">Dieser Browser unterstützt keine Erinnerungen. Bitte öffne Lernspuren in Chrome, Edge oder Safari.</div>`,
+  }[ps];
+
+  const open = s.open.map((d, i) => `
+    <button class="card task" data-kind="d" data-i="${i}">
+      <span class="num">${String(i + 1).padStart(2, "0")}</span>
+      <div class="eyebrow" style="margin-bottom:8px">${esc(d.prompt.phase || "Abfrage")}</div>
+      <h3>${esc(d.prompt.title)}</h3>
+      <div class="meta"><span class="pill orange">offen</span><span class="pill">bis ${fmt(d.expires_at)}</span></div>
+    </button>`).join("");
+  const selfP = s.self_prompts.map((p, i) => `
+    <button class="card task" data-kind="s" data-i="${i}">
+      <div class="eyebrow" style="margin-bottom:8px">${esc(p.phase || "Eintrag")}</div>
+      <h3>${esc(p.title)}</h3>
+      <div class="meta"><span class="pill">jederzeit möglich</span></div>
+    </button>`).join("");
+
+  $view.innerHTML = `
+    <div class="eyebrow">${esc(s.study.title)}</div>
+    <h1>${s.open.length ? `Du hast <em>${s.open.length}</em> offene ${s.open.length === 1 ? "Abfrage" : "Abfragen"}` : `Alles <em>erledigt</em> für jetzt`}</h1>
+    ${s.study.welcome_text ? `<p class="muted">${esc(s.study.welcome_text)}</p>` : ""}
+    <div class="stack">${open}</div>
+    ${selfP ? `<div style="margin-top:28px"><div class="eyebrow">Eigener Eintrag</div><div class="stack">${selfP}</div></div>` : ""}
+    <div class="stats" style="margin-top:28px">
+      <div class="stat"><b>${s.stats.completed}</b><span>Beantwortet</span></div>
+      <div class="stat"><b>${s.stats.upcoming}</b><span>Geplant</span></div>
+      <div class="stat"><b style="font-size:16px;line-height:31px">${s.stats.next_due ? fmt(s.stats.next_due) : "–"}</b><span>Nächste</span></div>
+    </div>
+    <div style="margin-top:20px">${pushBox}</div>
+    <p class="small muted mono" style="margin-top:24px">Code ${esc(s.participant.code)} · <a href="#" id="reload">Aktualisieren</a></p>`;
+  $view.querySelectorAll(".task").forEach((b) => b.onclick = () => {
+    const i = +b.dataset.i;
+    if (b.dataset.kind === "d") showPrompt(s.open[i].prompt, s.open[i].delivery_id);
+    else showPrompt(s.self_prompts[i], null);
+  });
+  document.getElementById("pushBtn")?.addEventListener("click", enablePush);
+  document.getElementById("reload").onclick = (e) => { e.preventDefault(); load(); };
+}
+
+// ---------- Fragebogen ----------
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  for (const t of ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus", "audio/webm"]) if (MediaRecorder.isTypeSupported(t)) return t;
+  return "";
+}
+
+function showPrompt(prompt, deliveryId) {
+  const answers = {};   // question_id -> {value_text|value_num|blob,seconds}
+  const draftKey = `ls_draft_${deliveryId || prompt.id}`;
+  const draft = JSON.parse(localStorage.getItem(draftKey) || "{}");
+  window.scrollTo(0, 0);
+  $view.innerHTML = `
+    <div><button class="btn ghost small" id="back" type="button">← Zurück</button></div>
+    <div style="margin-top:22px" class="eyebrow">${esc(prompt.phase || "Abfrage")}</div>
+    <h1>${esc(prompt.title)}</h1>
+    ${prompt.intro ? `<p class="muted">${esc(prompt.intro)}</p>` : ""}
+    <form id="pf">
+      ${prompt.questions.map((q, i) => `
+        <div class="card q" data-q="${esc(q.id)}">
+          <span class="num">${String(i + 1).padStart(2, "0")}</span>
+          <div class="q-label" style="padding-right:30px">${esc(q.label)}${q.required ? ' <span class="req">*</span>' : ""}</div>
+          ${q.help ? `<p class="small muted">${esc(q.help)}</p>` : ""}
+          <div class="q-body"></div>
+        </div>`).join("")}
+      <div id="perr" class="notice err hidden" style="margin-top:14px"></div>
+      <div class="sticky"><button class="btn primary block" id="sendBtn" type="submit">Antwort senden</button></div>
+    </form>`;
+  document.getElementById("back").onclick = () => showHome();
+
+  prompt.questions.forEach((q) => {
+    const body = $view.querySelector(`[data-q="${CSS.escape(q.id)}"] .q-body`);
+    if (q.type === "text") {
+      body.innerHTML = `<textarea placeholder="Deine Antwort …"></textarea>`;
+      const ta = body.querySelector("textarea");
+      ta.value = draft[q.id] || "";
+      if (ta.value) answers[q.id] = { value_text: ta.value };
+      ta.oninput = () => { answers[q.id] = ta.value.trim() ? { value_text: ta.value } : undefined; draft[q.id] = ta.value; localStorage.setItem(draftKey, JSON.stringify(draft)); };
+    } else if (q.type === "scale") {
+      const min = q.min ?? 1, max = q.max ?? 7;
+      body.innerHTML = `<div class="scale">${Array.from({ length: max - min + 1 }, (_, k) => `<button type="button" data-v="${min + k}">${min + k}</button>`).join("")}</div>
+        <div class="scale-labels"><span>${esc(q.min_label || "")}</span><span>${esc(q.max_label || "")}</span></div>`;
+      body.querySelectorAll("button").forEach((b) => b.onclick = () => {
+        body.querySelectorAll("button").forEach((x) => x.classList.remove("on")); b.classList.add("on");
+        answers[q.id] = { value_num: +b.dataset.v };
+      });
+    } else if (q.type === "choice") {
+      body.innerHTML = `<div class="choices">${(q.options || []).map((o) => `<button type="button">${esc(o)}</button>`).join("")}</div>`;
+      body.querySelectorAll("button").forEach((b) => b.onclick = () => {
+        body.querySelectorAll("button").forEach((x) => x.classList.remove("on")); b.classList.add("on");
+        answers[q.id] = { value_text: b.textContent };
+      });
+    } else if (q.type === "audio") {
+      setupRecorder(body, q, answers);
+    }
+  });
+
+  document.getElementById("pf").onsubmit = async (e) => {
+    e.preventDefault();
+    const err = document.getElementById("perr"); err.classList.add("hidden");
+    const missing = prompt.questions.filter((q) => q.required && !answers[q.id]);
+    if (missing.length) { err.textContent = "Bitte beantworte noch: " + missing.map((q) => q.label).join(" · "); err.classList.remove("hidden"); return; }
+    if (window.__recording) { err.textContent = "Bitte beende zuerst die Aufnahme."; err.classList.remove("hidden"); return; }
+    const fd = new FormData();
+    fd.append("code", code); fd.append("prompt_id", prompt.id);
+    if (deliveryId) fd.append("delivery_id", deliveryId);
+    const list = [];
+    for (const [qid, a] of Object.entries(answers)) {
+      if (!a) continue;
+      if (a.blob) {
+        const ext = a.blob.type.includes("mp4") ? "m4a" : a.blob.type.includes("ogg") ? "ogg" : "webm";
+        fd.append(`audio_${qid}`, a.blob, `${qid}.${ext}`);
+        list.push({ question_id: qid, audio_seconds: a.seconds });
+      } else list.push({ question_id: qid, value_text: a.value_text, value_num: a.value_num });
+    }
+    fd.append("answers", JSON.stringify(list));
+    const btn = document.getElementById("sendBtn"); btn.disabled = true; btn.textContent = "Wird gesendet …";
+    try {
+      const r = await fetch(C.API, { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Senden fehlgeschlagen");
+      localStorage.removeItem(draftKey);
+      state = j; showThanks();
+    } catch (ex) {
+      err.textContent = ex.message + " – deine Antwort ist noch hier, bitte erneut versuchen."; err.classList.remove("hidden");
+      btn.disabled = false; btn.textContent = "Antwort senden";
+    }
+  };
+}
+
+function setupRecorder(body, q, answers) {
+  const mime = pickMime();
+  if (mime === null || !navigator.mediaDevices?.getUserMedia) {
+    body.innerHTML = `<div class="notice small">Audioaufnahme wird von diesem Browser nicht unterstützt. Bitte antworte schriftlich:</div><textarea style="margin-top:10px"></textarea>`;
+    body.querySelector("textarea").oninput = (e) => answers[q.id] = e.target.value.trim() ? { value_text: e.target.value } : undefined;
+    return;
+  }
+  const maxSec = q.max_seconds || 600;
+  body.innerHTML = `<div class="rec">
+      <button type="button" class="rec-btn" aria-label="Aufnahme starten"><svg viewBox="0 0 24 24" fill="#1F2A30"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0" fill="none" stroke="#1F2A30" stroke-width="2"/><path d="M12 18v3" stroke="#1F2A30" stroke-width="2"/></svg></button>
+      <div class="rec-time">00:00</div>
+      <div class="small muted rec-hint">Tippen zum Aufnehmen · max. ${Math.round(maxSec / 60)} Min.</div>
+      <div class="rec-out" style="width:100%"></div></div>`;
+  const btn = body.querySelector(".rec-btn"), time = body.querySelector(".rec-time"), hint = body.querySelector(".rec-hint"), out = body.querySelector(".rec-out");
+  let rec, chunks = [], t0, timer, stream;
+  const stop = () => { if (rec && rec.state === "recording") rec.stop(); };
+  btn.onclick = async () => {
+    if (rec && rec.state === "recording") return stop();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch { hint.textContent = "Kein Mikrofonzugriff – bitte in den Einstellungen erlauben."; return; }
+    chunks = [];
+    rec = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined);
+    rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    rec.onstop = () => {
+      clearInterval(timer); window.__recording = false;
+      stream.getTracks().forEach((t) => t.stop());
+      btn.classList.remove("live"); btn.setAttribute("aria-label", "Neu aufnehmen");
+      const blob = new Blob(chunks, { type: rec.mimeType || mime || "audio/webm" });
+      const seconds = Math.round((Date.now() - t0) / 1000);
+      answers[q.id] = { blob, seconds };
+      hint.textContent = "Aufnahme gespeichert · erneut tippen, um neu aufzunehmen";
+      out.innerHTML = `<audio controls src="${URL.createObjectURL(blob)}"></audio>`;
+    };
+    rec.start(1000); t0 = Date.now(); window.__recording = true;
+    btn.classList.add("live"); btn.setAttribute("aria-label", "Aufnahme beenden");
+    hint.textContent = "Aufnahme läuft · tippen zum Beenden"; out.innerHTML = "";
+    timer = setInterval(() => {
+      const s = Math.floor((Date.now() - t0) / 1000);
+      time.textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+      if (s >= maxSec) stop();
+    }, 250);
+  };
+}
+
+function showThanks() {
+  window.scrollTo(0, 0);
+  $view.innerHTML = `
+    <div class="done-mark"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.5"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <div class="eyebrow">Gespeichert</div>
+    <h1>Danke für deine <em>Spur</em></h1>
+    <p class="muted">Deine Antwort ist sicher angekommen.</p>
+    <button class="btn primary" id="home">Zur Übersicht</button>`;
+  document.getElementById("home").onclick = () => showHome();
+}
+
+document.getElementById("logoutBtn").onclick = () => {
+  if (!confirm("Abmelden? Du brauchst danach wieder deinen Code.")) return;
+  localStorage.removeItem("ls_code"); code = null; state = null; showLogin();
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden && state && document.getElementById("pf") === null) load(); });
+
+code ? load() : showLogin();
+</script>
+</body>
+</html>
