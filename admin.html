@@ -201,7 +201,7 @@ async function participants() {
       <td>${d8(p.start_date || coh[p.cohort_id]?.start_date)}${p.start_date ? "" : ' <span class="muted small">(Kohorte)</span>'}</td>
       <td>${p.esm_push_subscriptions.length ? '<span class="pill ok">an</span>' : '<span class="pill">aus</span>'}</td><td>${dt(p.last_seen)}</td>
       <td>${p.active ? '<span class="pill ok">aktiv</span>' : '<span class="pill err">inaktiv</span>'}</td>
-      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="link">Link</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="8" class="muted">Noch keine Teilnehmenden – erzeuge Codes.</td></tr>`}
+      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="test">Test senden</button><button class="btn ghost small" data-a="link">Link</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="8" class="muted">Noch keine Teilnehmenden – erzeuge Codes.</td></tr>`}
     </tbody></table></div>`;
   document.getElementById("setUrl").onclick = (e) => { e.preventDefault(); const u = prompt("Öffentliche Adresse der Teilnehmer-App (z. B. https://learningtraces.deine-domain.at/):", appUrl()); if (u) { localStorage.setItem("ls_app_url", u.endsWith("/") ? u : u + "/"); participants(); } };
   document.getElementById("add").onclick = () => dialog({
@@ -221,6 +221,13 @@ async function participants() {
   document.getElementById("print").onclick = () => printInvites(list.filter((p) => p.active));
   M().querySelectorAll("tr[data-id]").forEach((tr) => tr.querySelectorAll("button").forEach((b) => b.onclick = () => {
     const p = list.find((x) => x.id === tr.dataset.id);
+    if (b.dataset.a === "test") {
+      if (!S.prompts.length) return toast("Bitte zuerst eine Abfrage anlegen");
+      return dialog({ eyebrow: p.code, title: "Testabfrage jetzt senden", ok: "Senden",
+        html: `<label class="field"><span>Abfrage</span><select id="tp">${S.prompts.map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join("")}</select></label>
+          <p class="small muted">Die Abfrage erscheint sofort in der App dieser Person und löst eine Push-Benachrichtigung aus (${p.esm_push_subscriptions.length ? "Erinnerungen sind auf einem Gerät aktiv" : "Achtung: auf keinem Gerät sind Erinnerungen aktiviert"}). Sie ist 24 Stunden beantwortbar und zählt in der Compliance mit.</p>`,
+        onOk: async (bd) => { must(await sb.rpc("esm_send_test", { p_participant: p.id, p_prompt: val(bd, "#tp") })); toast("Testabfrage gesendet"); } });
+    }
     if (b.dataset.a === "link") { navigator.clipboard.writeText(appUrl() + "?code=" + p.code); toast("Einladungslink kopiert"); return; }
     dialog({
       eyebrow: p.code, title: "Teilnehmer:in bearbeiten",
