@@ -1,5 +1,5 @@
-// Lernspuren – Service Worker (Offline-Hülle + Push)
-const CACHE = "lernspuren-v1";
+// Learning Traces – Service Worker (Offline-Hülle + Push)
+const CACHE = "learningtraces-v2";
 const SHELL = ["./", "index.html", "style.css", "config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
   "fonts/newsreader-latin-500-normal.woff2", "fonts/newsreader-latin-400-italic.woff2", "fonts/inter-latin-400-normal.woff2",
   "fonts/inter-latin-600-normal.woff2", "fonts/ibm-plex-mono-latin-500-normal.woff2"];
@@ -21,8 +21,8 @@ self.addEventListener("fetch", (e) => {
 
 self.addEventListener("push", (e) => {
   let d = {};
-  try { d = e.data.json(); } catch { d = { title: "Lernspuren", body: e.data?.text() || "Neue Abfrage" }; }
-  e.waitUntil(self.registration.showNotification(d.title || "Lernspuren", {
+  try { d = e.data.json(); } catch { d = { title: "Learning Traces", body: e.data?.text() || "Neue Abfrage" }; }
+  e.waitUntil(self.registration.showNotification(d.title || "Learning Traces", {
     body: d.body || "Es wartet eine neue Abfrage auf dich.",
     tag: d.tag, icon: "icons/icon-192.png", badge: "icons/badge-96.png", data: { url: d.url || "./" },
   }));

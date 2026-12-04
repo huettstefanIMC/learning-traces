@@ -6,9 +6,10 @@
 <meta name="theme-color" content="#FAF7F2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#161D22" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Lernspuren">
+<meta name="apple-mobile-web-app-title" content="Learning Traces">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<title>Lernspuren</title>
+<title>Learning Traces</title>
+<meta name="description" content="Tracking qualitative Learning Experiences">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -53,7 +54,7 @@
 <svg class="orbit" viewBox="0 0 340 340" aria-hidden="true"><g fill="none" stroke="var(--line)" stroke-width="1"><circle cx="170" cy="170" r="60"/><circle cx="170" cy="170" r="105" stroke-dasharray="2 6"/><circle cx="170" cy="170" r="150"/></g><circle cx="275" cy="170" r="5" fill="var(--orange)"/><circle cx="80" cy="250" r="4" fill="var(--slate)"/></svg>
 <div class="wrap">
   <header class="top">
-    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3"/><circle cx="16" cy="16" r="3.2" fill="#FF9E1B"/></svg>Lernspuren</div>
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3"/><circle cx="16" cy="16" r="3.2" fill="#FF9E1B"/></svg>Learning Traces</div>
     <button id="logoutBtn" class="btn ghost small hidden" type="button">Abmelden</button>
   </header>
   <main id="view" aria-live="polite"></main>
@@ -85,7 +86,8 @@ function showLogin(msg) {
   document.getElementById("logoutBtn").classList.add("hidden");
   $view.innerHTML = `
     <div class="eyebrow">Studienzugang</div>
-    <h1>Willkommen bei <em>Lernspuren</em></h1>
+    <h1>Learning <em>Traces</em></h1>
+    <p class="mono small" style="margin:-4px 0 18px;color:var(--orange-ink);letter-spacing:.04em">Tracking qualitative Learning Experiences</p>
     <p class="muted">Gib deinen persönlichen Teilnahmecode ein. Du findest ihn auf deinem Einladungsblatt.</p>
     <form id="loginForm" class="stack" autocomplete="off">
       <input id="codeIn" class="code-input" maxlength="12" placeholder="CODE" inputmode="text" autocapitalize="characters" spellcheck="false" aria-label="Teilnahmecode" value="${esc(code || "")}">
@@ -146,8 +148,8 @@ async function showHome() {
     on: `<div class="notice ok small">Erinnerungen sind auf diesem Gerät aktiv.</div>`,
     off: `<div class="card"><h3>Erinnerungen <em>aktivieren</em></h3><p class="small muted">Damit du keine Abfrage verpasst, schicken wir dir eine kurze Benachrichtigung, sobald etwas offen ist.</p><button id="pushBtn" class="btn primary">Erinnerungen erlauben</button></div>`,
     denied: `<div class="notice small">Benachrichtigungen sind in den Geräteeinstellungen blockiert. Schau bitte regelmäßig hier vorbei oder erlaube sie in den Einstellungen.</div>`,
-    "ios-install": `<div class="card"><h3>Zum <em>Home-Bildschirm</em> hinzufügen</h3><p class="small muted">Auf dem iPhone funktionieren Erinnerungen nur, wenn Lernspuren als App installiert ist: Tippe in Safari auf <b>Teilen</b> und dann auf <b>Zum Home-Bildschirm</b>. Öffne Lernspuren danach über das neue Symbol.</p></div>`,
-    unsupported: `<div class="notice small">Dieser Browser unterstützt keine Erinnerungen. Bitte öffne Lernspuren in Chrome, Edge oder Safari.</div>`,
+    "ios-install": `<div class="card"><h3>Zum <em>Home-Bildschirm</em> hinzufügen</h3><p class="small muted">Auf dem iPhone funktionieren Erinnerungen nur, wenn Learning Traces als App installiert ist: Tippe in Safari auf <b>Teilen</b> und dann auf <b>Zum Home-Bildschirm</b>. Öffne Learning Traces danach über das neue Symbol.</p></div>`,
+    unsupported: `<div class="notice small">Dieser Browser unterstützt keine Erinnerungen. Bitte öffne Learning Traces in Chrome, Edge oder Safari.</div>`,
   }[ps];
 
   const open = s.open.map((d, i) => `
@@ -326,7 +328,7 @@ function showThanks() {
   $view.innerHTML = `
     <div class="done-mark"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="var(--ok)" stroke-width="2.5"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
     <div class="eyebrow">Gespeichert</div>
-    <h1>Danke für deine <em>Spur</em></h1>
+    <h1>Danke für deinen <em>Eintrag</em></h1>
     <p class="muted">Deine Antwort ist sicher angekommen.</p>
     <button class="btn primary" id="home">Zur Übersicht</button>`;
   document.getElementById("home").onclick = () => showHome();

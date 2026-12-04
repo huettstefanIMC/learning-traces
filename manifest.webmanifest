@@ -1,7 +1,7 @@
 {
-  "name": "Lernspuren",
-  "short_name": "Lernspuren",
-  "description": "Lerntagebuch und Experience Sampling",
+  "name": "Learning Traces",
+  "short_name": "Learning Traces",
+  "description": "Tracking qualitative Learning Experiences",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
