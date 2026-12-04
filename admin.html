@@ -57,7 +57,10 @@
   .wz-steps button.done { color: var(--ink); } .wz-steps button.done b { background: var(--ok-soft); color: var(--ok); }
   .wz-steps button.on { color: var(--ink); border-color: var(--orange); background: var(--surface); } .wz-steps button.on b { background: var(--orange); color: #1F2A30; }
   .wz .row { margin-bottom: 12px; align-items: flex-end; }
-  .wz-choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--orange-soft); color: var(--orange-ink); font: 500 13px var(--mono); }
+  .chip button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 12px; padding: 2px 4px; }
+  .wz-choice { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
   .wz-choice label { border: 1px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; background: var(--bg); display: block; }
   .wz-choice label.on { border-color: var(--orange); background: var(--orange-soft); }
   .wz-choice input { display: none; } .wz-choice b { display: block; margin-bottom: 2px; } .wz-choice span { font-size: 13px; color: var(--muted); }
@@ -96,7 +99,7 @@ const appUrl = () => localStorage.getItem("ls_app_url") || new URL("index.html",
 
 let S = { study: null, studies: [], tab: "overview", cohorts: [], prompts: [] };
 const AREAS = [
-  { key: "setup", label: "Studie einrichten", hint: "Aufbau: Information, Einwilligung, Abfragen und Zeitplan festlegen", tabs: [["study", "Studie & Einwilligung"], ["cohorts", "Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"]] },
+  { key: "setup", label: "Studie einrichten", hint: "Aufbau: Information, Einwilligung, Abfragen und Zeitplan festlegen", tabs: [["study", "Studie & Einwilligung"], ["cohorts", "Kurse & Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"]] },
   { key: "run", label: "Studie durchführen", hint: "Abwicklung: Teilnehmende einladen, Rücklauf verfolgen, transkribieren und exportieren", tabs: [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["responses", "Antworten"], ["transcribe", "Transkription"], ["export", "Export"]] },
 ];
 const areaOf = (tab) => tab === "wizard" ? AREAS[0] : AREAS.find((a) => a.tabs.some(([k]) => k === tab)) || AREAS[1];
@@ -311,30 +314,53 @@ function printInvites(list) {
   w.document.close();
 }
 
-// ---------- 03 Kohorten ----------
+// Kurstage-Editor (Chips mit Datum hinzufügen/entfernen); gibt Getter für die sortierte Liste zurück
+function daysEditor(box, initial) {
+  let days = [...new Set(initial || [])].sort();
+  const draw = () => {
+    box.innerHTML = `<div class="chips">${days.map((d) => `<span class="chip">${d8(d)}<button type="button" data-rm="${d}" aria-label="Kurstag entfernen">✕</button></span>`).join("") || '<span class="small muted">Noch keine Kurstage eingetragen.</span>'}</div>
+      <div class="row" style="margin-top:8px"><input type="date" class="dayIn" style="max-width:190px"><button type="button" class="btn ghost small dayAdd">Kurstag hinzufügen</button></div>`;
+    box.querySelectorAll("[data-rm]").forEach((b) => b.onclick = () => { days = days.filter((x) => x !== b.dataset.rm); draw(); box.dispatchEvent(new Event("days")); });
+    const add = () => { const v = box.querySelector(".dayIn").value; if (!v) return; days = [...new Set([...days, v])].sort(); draw(); box.dispatchEvent(new Event("days")); box.querySelector(".dayIn").focus(); };
+    box.querySelector(".dayAdd").onclick = add;
+    box.querySelector(".dayIn").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); add(); } };
+  };
+  draw();
+  return () => days;
+}
+const ANCHORS = { course_day: "An jedem Kurstag", course_end: "Nach Kursende (Tage nach dem letzten Kurstag)", start: "Ab Studienstart (Tage ab Start)", fixed: "Festes Datum" };
+
+// ---------- Kohorten (Kurse) ----------
 function cohorts() {
-  M().innerHTML = head(S.study.title, "<em>Kohorten</em>", `<button class="btn primary" id="add">Kohorte anlegen</button>`) + `
-    <p class="small muted">Rollender Studieneinstieg: Jede Kohorte hat ein eigenes Startdatum. Zeitplaneinträge „relativ zum Start“ werden je Kohorte berechnet.</p>
-    <div class="tbl"><table><thead><tr><th>Name</th><th>Startdatum</th><th></th></tr></thead><tbody>
-    ${S.cohorts.map((c) => `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${d8(c.start_date)}</td><td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="3" class="muted">Noch keine Kohorten.</td></tr>`}
+  M().innerHTML = head(S.study.title, "Kurse & <em>Kohorten</em>", `<button class="btn primary" id="add">Kohorte anlegen</button>`) + `
+    <p class="small muted">Versetzter Studieneinstieg: Jeder Kurs ist eine Kohorte mit eigenen Kurstagen. Zeitplaneinträge „an jedem Kurstag“ und „nach Kursende“ werden für jede Kohorte aus ihren Kurstagen berechnet. Startet ein neuer Kurs, legst du nur eine neue Kohorte mit ihren Kurstagen an – der Zeitplan gilt automatisch.</p>
+    <div class="tbl"><table><thead><tr><th>Name</th><th>Kurstage</th><th>Kursende</th><th>Studienstart</th><th></th></tr></thead><tbody>
+    ${S.cohorts.map((c) => { const cd = c.course_days || []; return `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${cd.length ? cd.map((d) => d8(d)).join(" · ") : '<span class="muted">–</span>'}</td><td>${cd.length ? d8(cd[cd.length - 1]) : "–"}</td><td>${d8(c.start_date)}</td><td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="5" class="muted">Noch keine Kohorten.</td></tr>`}
     </tbody></table></div>`;
-  const edit = (c) => dialog({
+  const edit = (c) => { let getDays; dialog({
     eyebrow: "Kohorte", title: c ? "Kohorte bearbeiten" : "Neue Kohorte",
-    html: `<div class="row"><label class="field"><span>Name</span><input id="n" required value="${esc(c?.name || "")}" placeholder="z. B. ANP Jahrgang 2026"></label><label class="field"><span>Startdatum</span><input id="s" type="date" value="${c?.start_date || ""}"></label></div>
+    html: `<label class="field"><span>Name</span><input id="n" required value="${esc(c?.name || "")}" placeholder="z. B. Clinical Assessment Wien, Dezember 2026"></label>
+      <label class="field" style="margin-bottom:6px"><span>Kurstage</span></label><div id="days" style="margin-bottom:16px"></div>
+      <label class="field" style="max-width:320px"><span>Studienstart (leer = erster Kurstag)</span><input id="s" type="date" value="${c?.start_date && c.start_date !== (c.course_days || [])[0] ? c.start_date : ""}"></label>
       ${c ? `<button type="button" class="btn danger small" id="del">Kohorte löschen</button>` : ""}`,
-    onOpen: (b) => b.querySelector("#del")?.addEventListener("click", async () => { if (!confirm("Kohorte löschen? Teilnehmende bleiben erhalten, kohortenspezifische Zeitpläne werden entfernt.")) return; must(await sb.from("esm_cohorts").delete().eq("id", c.id)); document.getElementById("dlg").close(); await loadStudyMeta(); cohorts(); }),
+    onOpen: (b) => {
+      getDays = daysEditor(b.querySelector("#days"), c?.course_days);
+      b.querySelector("#del")?.addEventListener("click", async () => { if (!confirm("Kohorte löschen? Teilnehmende bleiben erhalten, kohortenspezifische Zeitpläne werden entfernt.")) return; must(await sb.from("esm_cohorts").delete().eq("id", c.id)); document.getElementById("dlg").close(); await loadStudyMeta(); cohorts(); });
+    },
     onOk: async (b) => {
-      const row = { name: val(b, "#n"), start_date: val(b, "#s") || null, study_id: S.study.id };
+      const days = getDays();
+      const row = { name: val(b, "#n"), course_days: days, start_date: val(b, "#s") || days[0] || null, study_id: S.study.id };
       if (c) {
         must(await sb.from("esm_cohorts").update(row).eq("id", c.id));
-        if (row.start_date !== c.start_date) {
-          const ids = must(await sb.from("esm_participants").select("id").eq("cohort_id", c.id).is("start_date", null)).map((p) => p.id);
+        if (row.start_date !== c.start_date || JSON.stringify(days) !== JSON.stringify(c.course_days || [])) {
+          // Noch nicht versendete Abfragen der Kohorte neu berechnen
+          const ids = must(await sb.from("esm_participants").select("id").eq("cohort_id", c.id)).map((p) => p.id);
           if (ids.length) await sb.from("esm_deliveries").delete().in("participant_id", ids).is("completed_at", null).is("notified_at", null);
         }
       } else must(await sb.from("esm_cohorts").insert(row));
-      await sb.rpc("esm_generate_deliveries"); await loadStudyMeta(); cohorts();
+      const n = must(await sb.rpc("esm_generate_deliveries")); toast(`Gespeichert · ${n} Zustellungen geplant`); await loadStudyMeta(); cohorts();
     },
-  });
+  }); };
   document.getElementById("add").onclick = () => edit(null);
   M().querySelectorAll("tr[data-id] button").forEach((b) => b.onclick = () => edit(S.cohorts.find((c) => c.id === b.closest("tr").dataset.id)));
 }
@@ -416,48 +442,82 @@ function editPrompt(p) {
   });
 }
 
-// ---------- 05 Zeitplan ----------
+// ---------- Zeitplan ----------
 async function schedule() {
-  const list = must(await sb.from("esm_schedules").select("*").eq("study_id", S.study.id).order("fire_date", { nullsFirst: true }).order("day_offset").order("time_from"));
+  const list = must(await sb.from("esm_schedules").select("*").eq("study_id", S.study.id).order("created_at"));
+  const rank = { course_day: 0, course_end: 1, start: 2, fixed: 3 };
+  list.sort((a, b) => rank[a.anchor] - rank[b.anchor] || (a.fire_date || "").localeCompare(b.fire_date || "") || (a.day_offset ?? 0) - (b.day_offset ?? 0) || a.time_from.localeCompare(b.time_from));
   const pr = Object.fromEntries(S.prompts.map((p) => [p.id, p])), co = Object.fromEntries(S.cohorts.map((c) => [c.id, c]));
-  const when = (s) => s.fire_date ? d8(s.fire_date) : `Tag ${s.day_offset >= 0 ? "+" : ""}${s.day_offset} ab Start`;
+  const when = (s) => s.anchor === "fixed" ? d8(s.fire_date) : s.anchor === "course_day" ? '<span class="pill orange">jeder Kurstag</span>' : s.anchor === "course_end" ? `${s.day_offset} Tage nach Kursende` : `Tag ${s.day_offset >= 0 ? "+" : ""}${s.day_offset} ab Start`;
   const time = (s) => s.time_to ? `${s.time_from.slice(0, 5)}–${s.time_to.slice(0, 5)} (zufällig)` : s.time_from.slice(0, 5);
-  M().innerHTML = head(S.study.title, "<em>Zeit</em>plan", `<button class="btn ghost" id="regen">Zustellungen berechnen</button><button class="btn primary" id="add">Eintrag anlegen</button>`) + `
-    <p class="small muted">Feste Termine (z. B. Kurstage) oder relative Tage ab Start der Kohorte bzw. Teilnehmer:in (z. B. Follow-up nach 60 und 180 Tagen). Zeiten in Europe/Vienna. Änderungen betreffen nur noch nicht versendete Abfragen.</p>
+  M().innerHTML = head(S.study.title, "<em>Zeit</em>plan", `<button class="btn ghost" id="regen">Zustellungen berechnen</button><button class="btn ghost" id="preset">Kursbegleitendes Schema …</button><button class="btn primary" id="add">Eintrag anlegen</button>`) + `
+    <p class="small muted">Der Zeitplan gilt für jede Kohorte und rechnet mit deren Kurstagen: „jeder Kurstag“ für die Kursphase, „nach Kursende“ für Post-Kurs-Phase und Follow-ups. Daneben gibt es feste Daten und Tage ab Studienstart. Zeiten in Europe/Vienna. Änderungen betreffen nur noch nicht versendete Abfragen.</p>
     <div class="tbl"><table><thead><tr><th>Bezeichnung</th><th>Abfrage</th><th>Gilt für</th><th>Wann</th><th>Uhrzeit</th><th>Wiederholung</th><th>Gültig</th><th>Erinnerung</th><th></th></tr></thead><tbody>
     ${list.map((s) => `<tr data-id="${s.id}"><td>${esc(s.label || "")}</td><td>${esc(pr[s.prompt_id]?.title || "?")}</td><td>${esc(s.cohort_id ? co[s.cohort_id]?.name : "alle")}</td><td>${when(s)}</td><td class="mono small">${time(s)}</td>
-      <td>${s.repeat_count > 1 ? `${s.repeat_count}× alle ${s.repeat_every} Tag(e)` : "einmalig"}</td><td>${Math.round(s.expires_minutes / 60)} h</td><td>${s.reminder_minutes ? `nach ${s.reminder_minutes} min` : "–"}</td>
-      <td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Noch keine Zeitplaneinträge.</td></tr>`}
-    </tbody></table></div>`;
+      <td>${s.anchor === "course_day" ? "je Kurstag" : s.repeat_count > 1 ? `${s.repeat_count}× alle ${s.repeat_every} Tag(e)` : "einmalig"}</td><td>${Math.round(s.expires_minutes / 60)} h</td><td>${s.reminder_minutes ? `nach ${s.reminder_minutes} min` : "–"}</td>
+      <td style="text-align:right"><button class="btn ghost small">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Noch keine Zeitplaneinträge. Für ein kursbegleitendes Design: „Kursbegleitendes Schema …“.</td></tr>`}
+    </tbody></table></div>
+    ${S.cohorts.some((c) => !(c.course_days || []).length) && list.some((s) => s.anchor === "course_day" || s.anchor === "course_end") ? `<div class="notice small" style="margin-top:12px">Hinweis: Mindestens eine Kohorte hat noch keine Kurstage. Für sie werden kursbezogene Einträge erst berechnet, wenn du die Kurstage unter „Kohorten“ einträgst.</div>` : ""}`;
   document.getElementById("regen").onclick = async () => { const n = must(await sb.rpc("esm_generate_deliveries")); toast(`${n} neue Zustellungen geplant`); };
+  const pSel = (id, sel) => `<select id="${id}">${S.prompts.map((p) => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.title)}</option>`).join("")}</select>`;
+  document.getElementById("preset").onclick = () => {
+    if (!S.prompts.length) return toast("Bitte zuerst mindestens eine Abfrage anlegen");
+    const line = (k, title, hint, extra) => `<div class="qedit"><b>${title}</b><div class="small muted" style="margin-bottom:8px">${hint}</div><div class="row"><label class="check"><input type="checkbox" id="on${k}" checked> anlegen</label><label class="field"><span>Abfrage</span>${pSel("p" + k)}</label>${extra}</div></div>`;
+    const t = (k, v) => `<label class="field" style="max-width:130px"><span>Uhrzeit</span><input id="t${k}" type="time" value="${v}"></label>`;
+    const n = (id, label, v) => `<label class="field" style="max-width:150px"><span>${label}</span><input id="${id}" type="number" min="1" value="${v}"></label>`;
+    dialog({ eyebrow: "Zeitplan", title: "Kursbegleitendes Schema", ok: "Einträge anlegen",
+      html: `<p class="small muted">Legt die Einträge für ein kursbegleitendes Design in einem Schritt an. Alle Zeitpunkte richten sich nach den Kurstagen der jeweiligen Kohorte. Einzelne Werte kannst du danach jederzeit ändern.</p>
+        ${line(1, "Kursphase · erster Trigger je Kurstag", "Kommt an jedem Kurstag.", t(1, "12:30"))}
+        ${line(2, "Kursphase · zweiter Trigger je Kurstag", "Kommt an jedem Kurstag.", t(2, "17:30"))}
+        ${line(3, "Post-Kurs-Phase · wöchentlich", "Erste Abfrage einige Tage nach dem letzten Kurstag, dann im festen Abstand.", t(3, "18:00") + n("o3", "Erste nach … Tagen", 7) + n("c3", "Anzahl", 4) + n("e3", "Abstand (Tage)", 7))}
+        ${line(4, "Follow-up 1", "Einmalig nach Kursende.", t(4, "18:00") + n("o4", "Tage nach Kursende", 60))}
+        ${line(5, "Follow-up 2", "Einmalig nach Kursende.", t(5, "18:00") + n("o5", "Tage nach Kursende", 180))}`,
+      onOk: async (b) => {
+        const g = (id) => val(b, "#" + id), on = (k) => b.querySelector("#on" + k).checked;
+        const base = { study_id: S.study.id, cohort_id: null, fire_date: null, time_to: null };
+        const rows = [];
+        if (on(1)) rows.push({ ...base, anchor: "course_day", label: "Kurstag · Trigger 1", prompt_id: g("p1"), day_offset: 0, time_from: g("t1"), repeat_count: 1, repeat_every: 1, expires_minutes: 720, reminder_minutes: 90 });
+        if (on(2)) rows.push({ ...base, anchor: "course_day", label: "Kurstag · Trigger 2", prompt_id: g("p2"), day_offset: 0, time_from: g("t2"), repeat_count: 1, repeat_every: 1, expires_minutes: 720, reminder_minutes: 90 });
+        if (on(3)) rows.push({ ...base, anchor: "course_end", label: "Post-Kurs · wöchentlich", prompt_id: g("p3"), day_offset: +g("o3") || 7, time_from: g("t3"), repeat_count: Math.max(1, +g("c3") || 4), repeat_every: Math.max(1, +g("e3") || 7), expires_minutes: 4320, reminder_minutes: 1440 });
+        if (on(4)) rows.push({ ...base, anchor: "course_end", label: `Follow-up nach ${+g("o4") || 60} Tagen`, prompt_id: g("p4"), day_offset: +g("o4") || 60, time_from: g("t4"), repeat_count: 1, repeat_every: 1, expires_minutes: 10080, reminder_minutes: 2880 });
+        if (on(5)) rows.push({ ...base, anchor: "course_end", label: `Follow-up nach ${+g("o5") || 180} Tagen`, prompt_id: g("p5"), day_offset: +g("o5") || 180, time_from: g("t5"), repeat_count: 1, repeat_every: 1, expires_minutes: 10080, reminder_minutes: 2880 });
+        if (!rows.length) return false;
+        must(await sb.from("esm_schedules").insert(rows));
+        const n2 = must(await sb.rpc("esm_generate_deliveries")); toast(`${rows.length} Einträge angelegt · ${n2} Zustellungen geplant`); schedule();
+      } });
+  };
   const edit = (s) => {
     if (!S.prompts.length) return toast("Bitte zuerst eine Abfrage anlegen");
+    const anchor = s?.anchor || (S.cohorts.some((c) => (c.course_days || []).length) ? "course_day" : "start");
     dialog({
       eyebrow: "Zeitplan", title: s ? "Eintrag bearbeiten" : "Neuer Eintrag",
-      html: `<div class="row"><label class="field"><span>Bezeichnung</span><input id="lb" value="${esc(s?.label || "")}" placeholder="z. B. Kurstag 1 / Follow-up 2 Monate"></label>
-        <label class="field"><span>Abfrage</span><select id="pr">${S.prompts.map((p) => `<option value="${p.id}" ${p.id === s?.prompt_id ? "selected" : ""}>${esc(p.title)}</option>`).join("")}</select></label></div>
-        <div class="row"><label class="field"><span>Gilt für Kohorte</span><select id="co"><option value="">alle</option>${S.cohorts.map((c) => `<option value="${c.id}" ${c.id === s?.cohort_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
-        <label class="field"><span>Art</span><select id="md"><option value="rel" ${s?.fire_date ? "" : "selected"}>relativ zum Start</option><option value="abs" ${s?.fire_date ? "selected" : ""}>festes Datum</option></select></label>
-        <label class="field" id="relF"><span>Tag ab Start (0 = Starttag)</span><input id="off" type="number" value="${s?.day_offset ?? 0}"></label>
-        <label class="field" id="absF"><span>Datum</span><input id="fd" type="date" value="${s?.fire_date || ""}"></label></div>
+      html: `<div class="row"><label class="field"><span>Bezeichnung</span><input id="lb" value="${esc(s?.label || "")}" placeholder="z. B. Kurstag · Trigger 1 / Follow-up 2 Monate"></label>
+        <label class="field"><span>Abfrage</span>${pSel("pr", s?.prompt_id)}</label></div>
+        <div class="row"><label class="field"><span>Wann?</span><select id="md">${Object.entries(ANCHORS).map(([k, l]) => `<option value="${k}" ${anchor === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="field" id="relF" style="max-width:200px"><span id="offL">Tage</span><input id="off" type="number" value="${s?.day_offset ?? 0}"></label>
+        <label class="field" id="absF" style="max-width:200px"><span>Datum</span><input id="fd" type="date" value="${s?.fire_date || ""}"></label>
+        <label class="field"><span>Gilt für Kohorte</span><select id="co"><option value="">alle</option>${S.cohorts.map((c) => `<option value="${c.id}" ${c.id === s?.cohort_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label></div>
         <div class="row"><label class="field"><span>Uhrzeit</span><input id="tf" type="time" value="${s?.time_from?.slice(0, 5) || "18:00"}"></label>
         <label class="field"><span>bis (optional, Zufallsfenster)</span><input id="tt" type="time" value="${s?.time_to?.slice(0, 5) || ""}"></label>
-        <label class="field"><span>Anzahl Wiederholungen</span><input id="rc" type="number" min="1" value="${s?.repeat_count ?? 1}"></label>
-        <label class="field"><span>alle … Tage</span><input id="re" type="number" min="1" value="${s?.repeat_every ?? 1}"></label></div>
+        <label class="field repF"><span>Anzahl Wiederholungen</span><input id="rc" type="number" min="1" value="${s?.repeat_count ?? 1}"></label>
+        <label class="field repF"><span>alle … Tage</span><input id="re" type="number" min="1" value="${s?.repeat_every ?? 1}"></label></div>
         <div class="row"><label class="field"><span>Beantwortbar für (Stunden)</span><input id="ex" type="number" min="1" value="${Math.round((s?.expires_minutes ?? 1440) / 60)}"></label>
         <label class="field"><span>Erinnerung nach (Minuten, leer = keine)</span><input id="rm" type="number" min="5" value="${s?.reminder_minutes ?? 120}"></label></div>
         ${s ? `<button type="button" class="btn danger small" id="del">Eintrag löschen</button>` : ""}`,
       onOpen: (b) => {
-        const t = () => { const abs = b.querySelector("#md").value === "abs"; b.querySelector("#absF").classList.toggle("hidden", !abs); b.querySelector("#relF").classList.toggle("hidden", abs); };
+        const t = () => { const m = b.querySelector("#md").value;
+          b.querySelector("#absF").classList.toggle("hidden", m !== "fixed"); b.querySelector("#relF").classList.toggle("hidden", m === "fixed" || m === "course_day");
+          b.querySelectorAll(".repF").forEach((x) => x.classList.toggle("hidden", m === "course_day"));
+          b.querySelector("#offL").textContent = m === "course_end" ? "Tage nach letztem Kurstag" : "Tag ab Start (0 = Starttag)"; };
         b.querySelector("#md").onchange = t; t();
         b.querySelector("#del")?.addEventListener("click", async () => { if (!confirm("Eintrag löschen? Bereits gegebene Antworten bleiben erhalten.")) return; must(await sb.from("esm_schedules").delete().eq("id", s.id)); document.getElementById("dlg").close(); schedule(); });
       },
       onOk: async (b) => {
-        const abs = val(b, "#md") === "abs";
-        if (abs && !val(b, "#fd")) { toast("Bitte Datum wählen"); return false; }
-        const row = { study_id: S.study.id, label: val(b, "#lb") || null, prompt_id: val(b, "#pr"), cohort_id: val(b, "#co") || null,
-          fire_date: abs ? val(b, "#fd") : null, day_offset: abs ? null : +val(b, "#off") || 0, time_from: val(b, "#tf") || "18:00", time_to: val(b, "#tt") || null,
-          repeat_count: Math.max(1, +val(b, "#rc") || 1), repeat_every: Math.max(1, +val(b, "#re") || 1),
+        const m = val(b, "#md");
+        if (m === "fixed" && !val(b, "#fd")) { toast("Bitte Datum wählen"); return false; }
+        const row = { study_id: S.study.id, anchor: m, label: val(b, "#lb") || null, prompt_id: val(b, "#pr"), cohort_id: val(b, "#co") || null,
+          fire_date: m === "fixed" ? val(b, "#fd") : null, day_offset: m === "fixed" || m === "course_day" ? 0 : +val(b, "#off") || 0, time_from: val(b, "#tf") || "18:00", time_to: val(b, "#tt") || null,
+          repeat_count: m === "course_day" ? 1 : Math.max(1, +val(b, "#rc") || 1), repeat_every: m === "course_day" ? 1 : Math.max(1, +val(b, "#re") || 1),
           expires_minutes: Math.max(1, +val(b, "#ex") || 24) * 60, reminder_minutes: val(b, "#rm") ? +val(b, "#rm") : null };
         if (s) {
           must(await sb.from("esm_schedules").update(row).eq("id", s.id));
@@ -845,8 +905,8 @@ Die Teilnahme ist freiwillig. Du kannst jederzeit ohne Angabe von Gründen und o
 [Ethikkommission und Nummer des Votums]`;
 const WZ_CONSENT_ITEMS = ["Ich habe die Studieninformation gelesen und verstanden.", "Ich nehme freiwillig teil und weiß, dass ich meine Einwilligung jederzeit ohne Angabe von Gründen widerrufen kann.", "Ich bin mit der Verarbeitung meiner Daten einschließlich der Sprachaufnahmen wie beschrieben einverstanden."];
 const wzDefault = () => ({ step: 0, max: 0, title: "", description: "", welcome: "", consent_required: true, info: "", consent_text: "Mit deiner Einwilligung bestätigst du die folgenden Punkte:", consent_items: WZ_CONSENT_ITEMS.join("\n"), contact: "",
-  cohorts: [{ name: "", start: "" }], prompt: { title: "", phase: "", intro: "", self: false, questions: [{ type: "audio", label: "", required: true, code: "" }] },
-  sched: { none: false, mode: "rel", off: 0, date: "", tf: "18:00", tt: "", rc: 1, re: 1, ex: 24, rm: 120, label: "" }, n: 10, prefix: "", cohortIdx: 0 });
+  cohorts: [{ name: "", start: "", days: [] }], prompt: { title: "", phase: "", intro: "", self: false, questions: [{ type: "audio", label: "", required: true, code: "" }] },
+  sched: { none: false, mode: "course", off: 0, date: "", tf: "18:00", tt: "", rc: 1, re: 1, ex: 24, rm: 120, label: "" }, n: 10, prefix: "", cohortIdx: 0 });
 function wzStart() { try { S.wz = JSON.parse(localStorage.getItem("ls_wizard")) || wzDefault(); } catch { S.wz = wzDefault(); } S.tab = "wizard"; render(); }
 const wzSave = () => localStorage.setItem("ls_wizard", JSON.stringify(S.wz));
 const wzGet = (path) => path.split(".").reduce((o, k) => o?.[k], S.wz);
@@ -863,7 +923,7 @@ function wzValidate(i) {
     if (/\[[^\]]+\]/.test(w.info)) return "In der Studieninformation stehen noch Platzhalter in eckigen Klammern. Bitte ersetze sie durch deinen Text.";
     if (!w.consent_items.split("\n").some((l) => l.trim())) return "Bitte gib mindestens einen Einwilligungspunkt an.";
   }
-  if (i === 2 && w.cohorts.some((c) => c.name.trim() && !c.start)) return "Bitte gib für jede Kohorte ein Startdatum an.";
+  if (i === 2 && w.cohorts.some((c) => c.name.trim() && !c.start && !(c.days || []).length)) return "Bitte trage für jede Kohorte die Kurstage oder ein Startdatum ein.";
   if (i === 3) {
     if (!w.prompt.title.trim()) return "Bitte gib der Abfrage einen Titel.";
     if (!w.prompt.questions.length) return "Die Abfrage braucht mindestens eine Frage.";
@@ -872,7 +932,8 @@ function wzValidate(i) {
   }
   if (i === 4 && !w.sched.none) {
     if (w.sched.mode === "abs" && !w.sched.date) return "Bitte wähle ein Datum für den Zeitplan.";
-    if (w.sched.mode === "rel" && !w.cohorts.some((c) => c.name.trim() && c.start)) return "Ein Zeitplan „relativ zum Start“ braucht eine Kohorte mit Startdatum (Schritt 3). Alternativ ein festes Datum wählen.";
+    if (w.sched.mode === "rel" && !w.cohorts.some((c) => c.name.trim() && (c.start || (c.days || []).length))) return "Ein Zeitplan „ab Studienstart“ braucht eine Kohorte mit Kurstagen oder Startdatum (Schritt 3).";
+    if (w.sched.mode === "course" && !w.cohorts.some((c) => c.name.trim() && (c.days || []).length)) return "Ein Zeitplan „an jedem Kurstag“ braucht eine Kohorte mit Kurstagen (Schritt 3).";
   }
   if (i === 4 && w.sched.none && !w.prompt.self) return "Ohne Zeitplan muss die Abfrage „jederzeit selbst startbar“ sein (Schritt 4), sonst sehen Teilnehmende nie eine Abfrage.";
   return null;
@@ -894,8 +955,9 @@ function wizard() {
     ${wzTa("consent_items", "Einwilligungspunkte (einer pro Zeile, jeder muss angehakt werden)", 110)}
     ${wzTa("contact", "Kontakt für Rückfragen (Name, E-Mail, Institution)", 60)}
     <div class="notice small">Die Vorlage ist nur ein Gerüst. Wortlaut und Pflichtangaben müssen dem Votum der Ethikkommission und den Datenschutzvorgaben deiner Hochschule entsprechen.</div>`;
-  if (i === 2) body = `<p class="muted">Eine Kohorte ist eine Gruppe mit gemeinsamem Startdatum, zum Beispiel ein Jahrgang oder ein Kursdurchgang. Zeitpläne „ab Start“ rechnen von diesem Datum. Weitere Kohorten kannst du später jederzeit ergänzen.</p>
-    ${w.cohorts.map((c, k) => `<div class="row">${wzIn(`cohorts.${k}.name`, "Name der Kohorte", 'placeholder="z. B. ANP Jahrgang 2026"')}${wzIn(`cohorts.${k}.start`, "Startdatum", 'type="date"', "max-width:190px")}${w.cohorts.length > 1 ? `<button type="button" class="btn ghost small" data-delc="${k}" style="margin-top:18px">✕</button>` : ""}</div>`).join("")}
+  if (i === 2) body = `<p class="muted">Eine Kohorte ist eine Gruppe, die gemeinsam in die Studie einsteigt – zum Beispiel ein Kurs. Trage die Kurstage ein: Daraus berechnet der Zeitplan die Abfragen am Kurstag und alle späteren Befragungen. Weitere Kurse ergänzt du jederzeit unter „Kurse & Kohorten“.</p>
+    ${w.cohorts.map((c, k) => `<div class="qedit"><div class="row">${wzIn(`cohorts.${k}.name`, "Name der Kohorte", 'placeholder="z. B. Clinical Assessment Wien, Dezember 2026"')}${wzIn(`cohorts.${k}.start`, "Studienstart (leer = erster Kurstag)", 'type="date"', "max-width:250px")}${w.cohorts.length > 1 ? `<button type="button" class="btn ghost small" data-delc="${k}">✕</button>` : ""}</div>
+      <label class="field" style="margin-bottom:6px"><span>Kurstage</span></label><div data-days="${k}"></div></div>`).join("")}
     <button type="button" class="btn ghost small" id="addc">+ Weitere Kohorte</button>
     <p class="small muted" style="margin-top:14px">Du kannst diesen Schritt auch leer lassen, wenn alle Abfragen an festen Kalendertagen kommen.</p>`;
   if (i === 3) body = `<p class="muted">Eine Abfrage ist ein kurzer Fragebogen, den Teilnehmende am Handy beantworten. Starte mit einer – weitere legst du später unter „Abfragen“ an.</p>
@@ -912,15 +974,17 @@ function wizard() {
     <button type="button" class="btn ghost small" id="addq">+ Frage hinzufügen</button>`;
   if (i === 4) { const s = w.sched; body = `<p class="muted">Der Zeitplan legt fest, wann die Abfrage „${esc(w.prompt.title || "…")}“ erscheint und die Erinnerung aufs Handy kommt. Weitere Zeitpunkte (z. B. Follow-ups) ergänzt du später unter „Zeitplan“.</p>
     <div class="wz-choice">
+      <label class="${!s.none && s.mode === "course" ? "on" : ""}"><input type="radio" name="sm" value="course" ${!s.none && s.mode === "course" ? "checked" : ""}><b>An jedem Kurstag</b><span>richtet sich nach den Kurstagen jeder Kohorte</span></label>
       <label class="${!s.none && s.mode === "rel" ? "on" : ""}"><input type="radio" name="sm" value="rel" ${!s.none && s.mode === "rel" ? "checked" : ""}><b>Ab Studienstart</b><span>z. B. täglich ab dem Starttag der Kohorte</span></label>
       <label class="${!s.none && s.mode === "abs" ? "on" : ""}"><input type="radio" name="sm" value="abs" ${!s.none && s.mode === "abs" ? "checked" : ""}><b>An einem festen Datum</b><span>z. B. an einem Kurstag</span></label>
       <label class="${s.none ? "on" : ""}"><input type="radio" name="sm" value="none" ${s.none ? "checked" : ""}><b>Kein Zeitplan</b><span>Teilnehmende tragen nur selbst ein</span></label>
     </div>
-    ${s.none ? "" : `<div class="row">${s.mode === "rel" ? wzIn("sched.off", "Erster Tag ab Start (0 = Starttag)", 'type="number"') : wzIn("sched.date", "Datum", 'type="date"')}
+    ${s.none ? "" : `<div class="row">${s.mode === "rel" ? wzIn("sched.off", "Erster Tag ab Start (0 = Starttag)", 'type="number"') : s.mode === "abs" ? wzIn("sched.date", "Datum", 'type="date"') : ""}
       ${wzIn("sched.tf", "Uhrzeit", 'type="time"')}${wzIn("sched.tt", "bis (optional: zufällig im Zeitfenster)", 'type="time"')}</div>
-    <div class="row">${wzIn("sched.rc", "Wie oft insgesamt?", 'type="number" min="1"')}${wzIn("sched.re", "Abstand in Tagen", 'type="number" min="1"')}
+    <div class="row">${s.mode === "course" ? "" : wzIn("sched.rc", "Wie oft insgesamt?", 'type="number" min="1"') + wzIn("sched.re", "Abstand in Tagen", 'type="number" min="1"')}
       ${wzIn("sched.ex", "Beantwortbar für (Stunden)", 'type="number" min="1"')}${wzIn("sched.rm", "Erinnerung nach (Minuten, leer = keine)", 'type="number" min="5"')}</div>
-    <div class="notice small" id="schedSum"></div>`}`; }
+    <div class="notice small" id="schedSum"></div>
+    ${s.mode === "course" ? `<p class="small muted" style="margin-top:10px">Den zweiten Trigger am Kurstag, die Post-Kurs-Phase und die Follow-ups legst du danach in einem Schritt an: „Zeitplan“ → „Kursbegleitendes Schema …“.</p>` : ""}`}`; }
   if (i === 5) body = `<p class="muted">Jede Person bekommt einen zufälligen 8-stelligen Code. Namen werden in der App nicht gespeichert – führe die Zuordnung Code–Person getrennt und nur lokal. Weitere Codes kannst du jederzeit nachträglich erzeugen.</p>
     <div class="row">${wzIn("n", "Anzahl Codes (0 = später)", 'type="number" min="0" max="200"', "max-width:220px")}${wzIn("prefix", "Bezeichnung (Präfix, optional)", 'placeholder="z. B. ANP26-"')}
       ${cohortsNamed.length > 1 ? `<label class="field"><span>Kohorte</span><select data-b="cohortIdx" data-num="1">${cohortsNamed.map((c, k) => `<option value="${k}" ${+w.cohortIdx === k ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : ""}</div>`;
@@ -929,7 +993,7 @@ function wizard() {
     body = `<p class="muted">Bitte prüfe deine Angaben. Erst mit „Studie anlegen“ wird etwas gespeichert.</p><div class="tbl"><table><tbody>
       ${line(0, "Studie", esc(w.title))}
       ${line(1, "Einwilligung", w.consent_required ? `erforderlich · ${w.consent_items.split("\n").filter((l) => l.trim()).length} Punkte · Studieninformation ${w.info.trim().length} Zeichen` : "nicht erforderlich")}
-      ${line(2, "Kohorten", cohortsNamed.length ? cohortsNamed.map((c) => `${esc(c.name)} (Start ${d8(c.start)})`).join(", ") : "keine")}
+      ${line(2, "Kohorten", cohortsNamed.length ? cohortsNamed.map((c) => `${esc(c.name)} (${(c.days || []).length ? (c.days.length === 1 ? "1 Kurstag" : c.days.length + " Kurstage") + ", ab " + d8(c.days[0]) : "Start " + d8(c.start)})`).join(", ") : "keine")}
       ${line(3, "Abfrage", `${esc(w.prompt.title)} · ${qn} ${qn === 1 ? "Frage" : "Fragen"} (${w.prompt.questions.map((q) => QTYPES[q.type]).join(", ")})${w.prompt.self ? " · selbst startbar" : ""}`)}
       ${line(4, "Zeitplan", s.none ? "keiner" : wzSchedText())}
       ${line(5, "Teilnehmende", +w.n > 0 ? `${+w.n} Codes${w.prefix ? " · " + esc(w.prefix) + "01 …" : ""}` : "später")}
@@ -952,7 +1016,8 @@ function wizard() {
   M().querySelectorAll("[data-go]").forEach((b) => b.onclick = () => { w.step = +b.dataset.go; wzSave(); wizard(); });
   M().querySelectorAll("input[name=sm]").forEach((r) => r.onchange = () => { w.sched.none = r.value === "none"; if (r.value !== "none") w.sched.mode = r.value; wzSave(); wizard(); });
   document.getElementById("tpl")?.addEventListener("click", () => { if (w.info.trim() && w.info.trim() !== WZ_INFO_TEMPLATE) { w.info = w.info.trimEnd() + "\n\n" + WZ_INFO_TEMPLATE; } else w.info = WZ_INFO_TEMPLATE; wzSave(); wizard(); });
-  document.getElementById("addc")?.addEventListener("click", () => { w.cohorts.push({ name: "", start: "" }); wzSave(); wizard(); });
+  M().querySelectorAll("[data-days]").forEach((box) => { const k = +box.dataset.days; const get = daysEditor(box, w.cohorts[k].days); box.addEventListener("days", () => { w.cohorts[k].days = get(); wzSave(); }); });
+  document.getElementById("addc")?.addEventListener("click", () => { w.cohorts.push({ name: "", start: "", days: [] }); wzSave(); wizard(); });
   M().querySelectorAll("[data-delc]").forEach((b) => b.onclick = () => { w.cohorts.splice(+b.dataset.delc, 1); wzSave(); wizard(); });
   document.getElementById("addq")?.addEventListener("click", () => { w.prompt.questions.push({ type: "text", label: "", required: false, code: "" }); wzSave(); wizard(); });
   M().querySelectorAll("[data-delq]").forEach((b) => b.onclick = () => { w.prompt.questions.splice(+b.dataset.delq, 1); wzSave(); wizard(); });
@@ -967,6 +1032,7 @@ function wizard() {
 }
 function wzSchedText() {
   const w = S.wz, s = w.sched, rc = Math.max(1, +s.rc || 1), re = Math.max(1, +s.re || 1);
+  if (s.mode === "course") return `Die Abfrage kommt an jedem Kurstag der jeweiligen Kohorte ${s.tt ? `zu einer zufälligen Zeit zwischen ${s.tf} und ${s.tt} Uhr` : `um ${s.tf} Uhr`}. Sie bleibt ${+s.ex || 24} Stunden beantwortbar${s.rm ? `; nach ${+s.rm} Minuten ohne Antwort kommt eine Erinnerung` : ""}.`;
   const when = s.mode === "abs" ? `am ${s.date ? d8(s.date) : "…"}` : (+s.off === 0 ? "am Starttag" : `${+s.off} Tage nach dem Start`);
   const time = s.tt ? `zu einer zufälligen Zeit zwischen ${s.tf} und ${s.tt} Uhr` : `um ${s.tf} Uhr`;
   const rep = rc > 1 ? `, danach ${re === 1 ? "täglich" : `alle ${re} Tage`}, insgesamt ${rc}-mal` : ", einmalig";
@@ -980,14 +1046,14 @@ async function wzCreate() {
     consent_items: w.consent_items.split("\n").map((l) => l.trim()).filter(Boolean), contact: w.contact.trim() || null }).select().single());
   try {
     const named = w.cohorts.filter((c) => c.name.trim());
-    const cohorts = named.length ? chk(await sb.from("esm_cohorts").insert(named.map((c) => ({ study_id: study.id, name: c.name.trim(), start_date: c.start || null }))).select()) : [];
+    const cohorts = named.length ? chk(await sb.from("esm_cohorts").insert(named.map((c) => ({ study_id: study.id, name: c.name.trim(), course_days: [...(c.days || [])].sort(), start_date: c.start || [...(c.days || [])].sort()[0] || null }))).select()) : [];
     const questions = w.prompt.questions.map((q, k) => { const o = { id: "q" + (k + 1), type: q.type, label: q.label.trim(), required: !!q.required }; if (q.code?.trim()) o.code = q.code.trim();
       if (q.type === "scale") Object.assign(o, { min: 1, max: 7, min_label: q.min_label || "", max_label: q.max_label || "" });
       if (q.type === "choice") o.options = (q.options || "").split("\n").map((l) => l.trim()).filter(Boolean); return o; });
     const prompt = chk(await sb.from("esm_prompts").insert({ study_id: study.id, title: w.prompt.title.trim(), phase: w.prompt.phase.trim() || null, intro: w.prompt.intro.trim() || null, allow_self_start: !!w.prompt.self, questions }).select().single());
     const s = w.sched;
-    if (!s.none) chk(await sb.from("esm_schedules").insert({ study_id: study.id, prompt_id: prompt.id, label: w.prompt.title.trim(), fire_date: s.mode === "abs" ? s.date : null, day_offset: s.mode === "abs" ? null : +s.off || 0,
-      time_from: s.tf || "18:00", time_to: s.tt || null, repeat_count: Math.max(1, +s.rc || 1), repeat_every: Math.max(1, +s.re || 1), expires_minutes: Math.max(1, +s.ex || 24) * 60, reminder_minutes: s.rm ? +s.rm : null }));
+    if (!s.none) chk(await sb.from("esm_schedules").insert({ study_id: study.id, prompt_id: prompt.id, label: w.prompt.title.trim(), anchor: s.mode === "abs" ? "fixed" : s.mode === "course" ? "course_day" : "start", fire_date: s.mode === "abs" ? s.date : null, day_offset: s.mode === "rel" ? +s.off || 0 : 0,
+      time_from: s.tf || "18:00", time_to: s.tt || null, repeat_count: s.mode === "course" ? 1 : Math.max(1, +s.rc || 1), repeat_every: s.mode === "course" ? 1 : Math.max(1, +s.re || 1), expires_minutes: Math.max(1, +s.ex || 24) * 60, reminder_minutes: s.rm ? +s.rm : null }));
     const n = Math.min(200, Math.max(0, +w.n || 0));
     if (n) { const c = cohorts.find((x) => x.name === named[+w.cohortIdx || 0]?.name.trim()) || cohorts[0];
       chk(await sb.from("esm_participants").insert(Array.from({ length: n }, (_, k) => ({ study_id: study.id, cohort_id: c?.id || null, label: w.prefix.trim() ? w.prefix.trim() + String(k + 1).padStart(2, "0") : null })))); }
