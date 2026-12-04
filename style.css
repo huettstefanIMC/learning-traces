@@ -44,8 +44,8 @@ a { color: var(--orange-ink); }
 input, textarea, select { width: 100%; font: 400 16px var(--sans); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
 input:focus, textarea:focus, select:focus { outline: 2px solid var(--orange); outline-offset: 1px; border-color: transparent; }
 textarea { min-height: 110px; resize: vertical; }
-label.field { display: block; margin-bottom: 14px; }
-label.field > span { display: block; font: 600 14px var(--sans); color: var(--ink-2); margin-bottom: 6px; }
+label.field { display: block; margin-bottom: 18px; }
+label.field > span { display: block; font: 600 15px/1.3 var(--sans); color: var(--ink); margin-bottom: 7px; padding-left: 9px; border-left: 3px solid var(--orange); }
 .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font: 500 13px var(--sans); background: var(--slate-soft); color: var(--ink-2); }
 .pill.orange { background: var(--orange-soft); color: var(--orange-ink); }
 .pill.ok { background: var(--ok-soft); color: var(--ok); }
