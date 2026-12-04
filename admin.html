@@ -88,6 +88,13 @@
   #pv .pvnav button.on { border-color: var(--orange); background: var(--orange-soft); }
   #pv .pvnav .grp { font: 600 13px var(--sans); color: var(--muted); margin: 14px 0 6px; }
   @media (max-width: 760px) { #pv .pvwrap { grid-template-columns: 1fr; } }
+  .msgwrap { display: grid; grid-template-columns: 300px 1fr; gap: 14px; align-items: start; }
+  .msglist button { display: block; width: 100%; text-align: left; padding: 12px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; cursor: pointer; font: inherit; color: inherit; }
+  .msglist button.on { background: var(--orange-soft); } .msglist button span { display: block; font-size: 13px; color: var(--muted); } .msglist button .pill { display: inline-block; margin-left: 8px; color: var(--orange-ink); }
+  .chat { display: flex; flex-direction: column; gap: 10px; max-height: 46vh; overflow: auto; }
+  .bubble { max-width: 80%; padding: 10px 14px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); align-self: flex-start; overflow-wrap: anywhere; }
+  .bubble.me { align-self: flex-end; background: var(--orange-soft); border-color: transparent; } .bubble span { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
+  @media (max-width: 900px) { .msgwrap { grid-template-columns: 1fr; } }
   .toast { position: fixed; bottom: 22px; right: 22px; background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: 10px; font-size: 14px; z-index: 99; }
   @media (max-width: 900px) { .shell { grid-template-columns: 1fr; } aside { position: static; height: auto; } .g4, .g3 { grid-template-columns: 1fr 1fr; } main { padding: 20px; } .areabar { padding: 12px 20px; } }
   @media print { aside, .noprint, .areabar { display: none !important; } .shell { display: block; } main { padding: 0; } }
@@ -117,12 +124,49 @@ const appUrl = () => localStorage.getItem("ls_app_url") || new URL("index.html",
 let S = { study: null, studies: [], tab: "overview", cohorts: [], prompts: [] };
 const AREAS = [
   { key: "setup", label: "Studie einrichten", hint: "Aufbau: Information, Einwilligung, Abfragen und Zeitplan festlegen", tabs: [["study", "Studie & Einwilligung"], ["cohorts", "Kurse & Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"], ["golive", "Go-Live"]] },
-  { key: "run", label: "Studie durchführen", hint: "Abwicklung: Teilnehmende einladen, Rücklauf verfolgen, transkribieren und exportieren", tabs: [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["responses", "Antworten"], ["transcribe", "Transkription"], ["export", "Export"]] },
+  { key: "run", label: "Studie durchführen", hint: "Abwicklung: Teilnehmende einladen, Rücklauf verfolgen, transkribieren und exportieren", tabs: [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["messages", "Nachrichten"], ["responses", "Antworten"], ["transcribe", "Transkription"], ["export", "Export"]] },
 ];
 const areaOf = (tab) => tab === "wizard" ? AREAS[0] : AREAS.find((a) => a.tabs.some(([k]) => k === tab)) || AREAS[1];
 const QTYPES = { audio: "Audio-Antwort", text: "Freitext", scale: "Skala", choice: "Einfachauswahl" };
 
 // ---------- Dialog-Helfer ----------
+// ---------- Nachrichten ----------
+let msgTimer = null;
+async function messagesTab(openId) {
+  clearInterval(msgTimer);
+  const st = S.study, coh = Object.fromEntries(S.cohorts.map((c) => [c.id, c.name]));
+  const [all, parts] = await Promise.all([
+    sb.from("esm_messages").select("*").eq("study_id", st.id).order("created_at").then(must),
+    sb.from("esm_participants").select("id, code, cohort_id, active").eq("study_id", st.id).order("code").then(must)]);
+  if (S.tab !== "messages") return;
+  const by = {}; all.forEach((m) => (by[m.participant_id] ||= []).push(m));
+  const threads = parts.filter((p) => by[p.id]).sort((x, y) => by[y.id].at(-1).created_at.localeCompare(by[x.id].at(-1).created_at));
+  const cur = parts.find((p) => p.id === (openId || S.msgOpen)) || threads[0] || null; S.msgOpen = cur?.id || null;
+  const unreadOf = (id) => (by[id] || []).filter((m) => m.sender === "participant" && !m.read_at).length;
+  M().innerHTML = head(st.title, "Nach<em>richten</em>", `<button class="btn ghost" id="newMsg">Neue Nachricht an Code</button>`) + `
+    <p class="muted">Teilnehmende können aus der App schreiben. Du siehst nur den Code. Antworten lösen eine Benachrichtigung ohne Nachrichtentext aus.</p>
+    <div class="msgwrap"><div class="tbl msglist">${threads.map((p) => `<button type="button" data-id="${p.id}" class="${cur?.id === p.id ? "on" : ""}"><b class="mono">${esc(p.code)}</b>${unreadOf(p.id) ? `<span class="pill orange">${unreadOf(p.id)} neu</span>` : ""}<span>${esc(coh[p.cohort_id] || "ohne Kohorte")} · ${dt(by[p.id].at(-1).created_at)}</span><span>${esc(by[p.id].at(-1).body.slice(0, 60))}</span></button>`).join("") || `<p class="muted small" style="padding:14px">Noch keine Nachrichten.</p>`}</div>
+    <div class="card">${cur ? `<div class="row" style="margin-bottom:10px"><span class="pill orange mono">${esc(cur.code)}</span><span class="muted small">${esc(coh[cur.cohort_id] || "ohne Kohorte")}${cur.active ? "" : " · Teilnahme beendet"}</span></div>
+      <div class="chat" id="thread">${(by[cur.id] || []).map((m) => `<div class="bubble ${m.sender === "researcher" ? "me" : "them"}"><div>${esc(m.body).replace(/\n/g, "<br>")}</div><span>${m.sender === "researcher" ? "Studienleitung" : esc(cur.code)} · ${dt(m.created_at)}${m.sender === "researcher" && m.read_at ? " · gelesen" : ""}</span></div>`).join("") || `<p class="muted small">Noch keine Nachrichten.</p>`}</div>
+      <label class="field" style="margin-top:16px"><span>Antwort</span><textarea id="reply" maxlength="2000" style="min-height:80px" ${cur.active ? "" : "disabled"}></textarea></label>
+      <div class="row"><span style="flex:1"></span><button class="btn primary" id="sendReply" ${cur.active ? "" : "disabled"}>Antwort senden</button></div>` : `<p class="muted">Wähle links eine Unterhaltung.</p>`}</div></div>`;
+  M().querySelectorAll(".msglist button").forEach((b) => b.onclick = () => messagesTab(b.dataset.id));
+  document.getElementById("newMsg").onclick = () => dialog({ eyebrow: "Nachrichten", title: "Neue Nachricht an Code", ok: "Öffnen",
+    html: `<label class="field"><span>Teilnehmer:in</span><select id="np">${parts.filter((p) => p.active).map((p) => `<option value="${p.id}">${esc(p.code)} · ${esc(coh[p.cohort_id] || "ohne Kohorte")}</option>`).join("")}</select></label>`,
+    onOk: (b) => { messagesTab(val(b, "#np")); } });
+  const th = document.getElementById("thread"); if (th) th.scrollTop = th.scrollHeight;
+  if (cur && unreadOf(cur.id)) { await sb.from("esm_messages").update({ read_at: new Date().toISOString() }).eq("participant_id", cur.id).eq("sender", "participant").is("read_at", null); await loadUnread(); const nb = document.querySelector('nav button[data-tab=messages] .pill'); if (nb) S.unread ? nb.textContent = S.unread + " neu" : nb.remove(); }
+  document.getElementById("sendReply")?.addEventListener("click", async (ev) => {
+    const text = document.getElementById("reply").value.trim(); if (!text) return;
+    ev.target.disabled = true;
+    must(await sb.from("esm_messages").insert({ study_id: st.id, participant_id: cur.id, sender: "researcher", body: text }));
+    try { const { data: { session } } = await sb.auth.getSession();
+      await fetch(C.API.replace("esm-participant", "esm-chat"), { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ action: "notify", participant_id: cur.id }) }); } catch (e) { console.error(e); }
+    toast("Antwort gesendet"); messagesTab(cur.id);
+  });
+  msgTimer = setInterval(() => { if (S.tab !== "messages") return clearInterval(msgTimer); if (document.getElementById("reply")?.value || document.getElementById("dlg").open) return; messagesTab(S.msgOpen); }, 30000);
+}
+
 // ---------- Go-Live ----------
 async function goLiveChecks() {
   const st = S.study, items = st.consent_items || [];
@@ -198,7 +242,7 @@ function preview(view = "home", promptId = null) {
   if (!S.study) return toast("Bitte zuerst eine Studie anlegen");
   const d = document.getElementById("pv"), f = document.getElementById("pvFrame"), nav = document.getElementById("pvNav");
   let cur = { view, promptId };
-  const items = [["login", "Anmeldung mit Code"], ["code", "Persönlicher Code"], ...(S.study.consent_required ? [["consent", "Studieninformation & Einwilligung"]] : []), ["home", "Startseite"], ["thanks", "Bestätigung nach dem Senden"]];
+  const items = [["login", "Anmeldung mit Code"], ["code", "Persönlicher Code"], ...(S.study.consent_required ? [["consent", "Studieninformation & Einwilligung"]] : []), ["home", "Startseite"], ["chat", "Nachricht an die Studienleitung"], ["thanks", "Bestätigung nach dem Senden"]];
   const send = () => f.contentWindow?.postMessage({ type: "lt-preview", state: pvState(), view: cur.view, prompt: S.prompts.find((p) => p.id === cur.promptId) || null }, location.origin);
   const draw = () => {
     nav.innerHTML = `<div class="grp">Ablauf</div>` + items.map(([k, l]) => `<button type="button" data-v="${k}" class="${cur.view === k ? "on" : ""}">${l}</button>`).join("") +
@@ -266,7 +310,12 @@ async function loadStudies() {
   S.study = S.studies.find((s) => s.id === saved) || S.studies[0] || null;
   if (S.study) await loadStudyMeta();
 }
+async function loadUnread() {
+  const { count } = await sb.from("esm_messages").select("id", { count: "exact", head: true }).eq("study_id", S.study.id).eq("sender", "participant").is("read_at", null);
+  S.unread = count || 0;
+}
 async function loadStudyMeta() {
+  await loadUnread().catch(() => { S.unread = 0; });
   [S.cohorts, S.prompts] = await Promise.all([
     sb.from("esm_cohorts").select("*").eq("study_id", S.study.id).order("start_date", { nullsFirst: false }).then(must),
     sb.from("esm_prompts").select("*").eq("study_id", S.study.id).order("sort").order("created_at").then(must),
@@ -282,7 +331,7 @@ function render() {
       ${AREAS.map((a) => `<div class="navgroup ng-${a.key} ${areaOf(S.tab).key === a.key ? "cur" : ""}">
         <div class="ng-head"><i></i>${a.label}</div>
         ${a.key === "setup" ? `<button class="ng-new ${S.tab === "wizard" ? "on" : ""}" id="wzNew"><span>+</span>${localStorage.getItem("ls_wizard") ? "Neue Studie (Entwurf fortsetzen)" : "Neue Studie anlegen"}</button>` : ""}
-        <nav>${a.tabs.map(([k, l], i) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}" ${S.study ? "" : "disabled"}><span class="n">${String(i + 1).padStart(2, "0")}</span>${l}${k === "golive" && S.study ? `<span class="pill ${S.study.active ? "ok" : "orange"}" style="margin-left:auto">${S.study.active ? "live" : "Entwurf"}</span>` : ""}</button>`).join("")}</nav></div>`).join("")}
+        <nav>${a.tabs.map(([k, l], i) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}" ${S.study ? "" : "disabled"}><span class="n">${String(i + 1).padStart(2, "0")}</span>${l}${k === "messages" && S.unread ? `<span class="pill orange" style="margin-left:auto">${S.unread} neu</span>` : ""}${k === "golive" && S.study ? `<span class="pill ${S.study.active ? "ok" : "orange"}" style="margin-left:auto">${S.study.active ? "live" : "Entwurf"}</span>` : ""}</button>`).join("")}</nav></div>`).join("")}
       <div style="margin-top:auto" class="small muted">${esc(S.user.email)}<br><a href="#" id="logout">Abmelden</a></div>
     </aside>
     <div class="content area-${areaOf(S.tab).key}">
@@ -302,7 +351,7 @@ function render() {
   if (S.tab === "wizard" && S.wz) return wizard();
   if (S.tab === "wizard") S.tab = "overview";
   if (!S.study) { document.getElementById("main").innerHTML = `<h1>Erste <em>Studie</em> anlegen</h1><p class="muted">Der Assistent führt dich in sieben Schritten von der Studieninformation bis zu den Zugangscodes.</p><button class="btn primary" id="ns">Studie anlegen</button>`; document.getElementById("ns").onclick = () => wzStart(); return; }
-  ({ overview, participants, cohorts, prompts, schedule, responses, transcribe: transcribeTab, exportTab, study: studyTab, golive: goLiveTab })[S.tab === "export" ? "exportTab" : S.tab]();
+  ({ overview, participants, cohorts, prompts, schedule, responses, transcribe: transcribeTab, exportTab, study: studyTab, golive: goLiveTab, messages: messagesTab })[S.tab === "export" ? "exportTab" : S.tab]();
 }
 const M = () => document.getElementById("main");
 const head = (eyebrow, title, actions = "") => `<div class="head"><div><div class="eyebrow">${esc(eyebrow)}</div><h1>${title}</h1></div><div class="row noprint">${actions}</div></div>`;

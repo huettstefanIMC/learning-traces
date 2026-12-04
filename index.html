@@ -51,6 +51,10 @@
   .consent-item input { width: 22px; height: 22px; flex: none; margin-top: 1px; accent-color: var(--orange); }
   .orbit { position: fixed; right: -120px; top: -120px; width: 340px; height: 340px; pointer-events: none; opacity: .55; z-index: -1; }
   .bgmark { position: fixed; right: -20px; top: -8px; width: 215px; height: 291px; pointer-events: none; z-index: -1; -webkit-mask-image: linear-gradient(#000 35%, transparent 92%); mask-image: linear-gradient(#000 35%, transparent 92%); }
+  .chat { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+  .bubble { max-width: 86%; padding: 10px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); align-self: flex-start; overflow-wrap: anywhere; }
+  .bubble.me { align-self: flex-end; background: var(--orange-soft); border-color: transparent; }
+  .bubble span { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
   .pvbar { position: sticky; top: 0; z-index: 5; background: var(--ink); color: var(--bg); font: 600 12px var(--sans); text-align: center; padding: 6px 10px; }
 </style>
 </head>
@@ -90,6 +94,50 @@ async function api(body) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || "Verbindung fehlgeschlagen");
   return j;
+}
+
+// Nachrichten an die Studienleitung (eigene Serverfunktion)
+const CHAT_API = C.API.replace("esm-participant", "esm-chat");
+let pvMsgs = [], chatTimer = null;
+async function chatApi(body) {
+  if (PREVIEW) {
+    if (body.action === "send") { pvMsgs.push({ id: "p" + pvMsgs.length, sender: "participant", body: body.text, created_at: new Date().toISOString() }); }
+    return body.action === "unread" ? { unread: 0 } : { messages: pvMsgs };
+  }
+  const r = await fetch(CHAT_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, code }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Verbindung fehlgeschlagen");
+  return j;
+}
+function showChat() {
+  view = "chat"; window.scrollTo(0, 0);
+  $view.innerHTML = `
+    <div><button class="btn ghost small" id="back" type="button">← Zurück</button></div>
+    <div style="margin-top:22px" class="eyebrow">Kontakt</div>
+    <h1>Nachricht an die <em>Studienleitung</em></h1>
+    <p class="muted small">Hier kannst du Fragen stellen oder Probleme melden. Die Studienleitung sieht nur deinen Code, nicht deinen Namen. Bitte nenne keine Namen von Personen oder Einrichtungen.</p>
+    <div id="msgs" class="chat"><p class="muted small">Lade …</p></div>
+    <form id="cf" class="stack" style="margin-top:14px">
+      <textarea id="ct" maxlength="2000" placeholder="Deine Nachricht" style="min-height:90px" aria-label="Deine Nachricht"></textarea>
+      <div id="cerr2" class="notice err hidden"></div>
+      <button class="btn primary block" type="submit" id="csend">Senden</button>
+    </form>`;
+  const box = document.getElementById("msgs");
+  const draw = (list) => {
+    box.innerHTML = list.length ? list.map((m) => `<div class="bubble ${m.sender === "participant" ? "me" : "them"}"><div>${esc(m.body).replace(/\n/g, "<br>")}</div><span>${m.sender === "participant" ? "Du" : "Studienleitung"} · ${fmt(m.created_at)}</span></div>`).join("") : `<p class="muted small">Noch keine Nachrichten.</p>`;
+  };
+  const refresh = async () => { if (view !== "chat") return clearInterval(chatTimer); try { draw((await chatApi({ action: "messages" })).messages); } catch {} };
+  clearInterval(chatTimer); refresh(); if (!PREVIEW) chatTimer = setInterval(refresh, 20000);
+  document.getElementById("back").onclick = () => { clearInterval(chatTimer); showHome(); };
+  document.getElementById("cf").onsubmit = async (e) => {
+    e.preventDefault();
+    const ta = document.getElementById("ct"), btn = document.getElementById("csend"), er = document.getElementById("cerr2"), text = ta.value.trim();
+    if (!text) return;
+    btn.disabled = true; er.classList.add("hidden");
+    try { draw((await chatApi({ action: "send", text })).messages); ta.value = ""; }
+    catch (ex) { er.textContent = ex.message; er.classList.remove("hidden"); }
+    btn.disabled = false;
+  };
 }
 
 function showLogin(msg) {
@@ -307,8 +355,11 @@ async function showHome() {
       <div class="stat"><b style="font-size:16px;line-height:31px">${s.stats.next_due ? fmt(s.stats.next_due) : "–"}</b><span>Nächste</span></div>
     </div>
     <div style="margin-top:20px">${pushBox}</div>
+    <button class="card task" id="chatBtn" type="button" style="margin-top:14px"><h3 style="margin:0">Nachricht an die Studienleitung <span id="chatBadge" class="pill orange hidden"></span></h3><p class="small muted" style="margin:6px 0 0">Fragen stellen oder ein Problem melden</p></button>
     <p class="small muted mono" style="margin-top:24px">Code ${esc(s.participant.code)} · <a href="#" id="reload">Aktualisieren</a> · <a href="#" id="info">Studieninformation</a></p>`;
-  $view.querySelectorAll(".task").forEach((b) => b.onclick = () => {
+  document.getElementById("chatBtn").onclick = showChat;
+  chatApi({ action: "unread" }).then((r) => { const b = document.getElementById("chatBadge"); if (b && r.unread) { b.textContent = r.unread === 1 ? "1 neue Antwort" : r.unread + " neue Antworten"; b.classList.remove("hidden"); } }).catch(() => {});
+  $view.querySelectorAll(".task[data-kind]").forEach((b) => b.onclick = () => {
     const i = +b.dataset.i;
     if (b.dataset.kind === "d") showPrompt(s.open[i].prompt, s.open[i].delivery_id);
     else showPrompt(s.self_prompts[i], null);
@@ -485,6 +536,7 @@ if (PREVIEW) {
     else if (d.view === "consent") showConsent();
     else if (d.view === "prompt" && d.prompt) { document.getElementById("logoutBtn").classList.remove("hidden"); showPrompt(d.prompt, null); }
     else if (d.view === "thanks") showThanks();
+    else if (d.view === "chat") { document.getElementById("logoutBtn").classList.remove("hidden"); pvMsgs = [{ id: "r0", sender: "researcher", body: "Danke für deine Nachricht. Wir melden uns.", created_at: new Date().toISOString() }]; showChat(); }
     else showHome();
   });
   parent !== window && parent.postMessage({ type: "lt-preview-ready" }, location.origin);
