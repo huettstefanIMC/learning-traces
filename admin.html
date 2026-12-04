@@ -225,8 +225,8 @@ async function overview() {
       <div class="card kpi"><span>Audio gesamt</span><b>${audioMin} min</b></div>
     </div>
     <h3 style="margin:30px 0 12px">Compliance je <em>Teilnehmer:in</em></h3>
-    <div class="tbl"><table><thead><tr><th>Code</th><th>Bezeichnung</th><th>Beantwortet</th><th>Quote</th><th>Einträge</th><th>Push</th><th>Zuletzt aktiv</th></tr></thead><tbody>
-    ${per.map((p) => `<tr><td class="mono">${esc(p.code)}</td><td>${esc(p.label || "")}${p.active ? "" : ' <span class="pill err">inaktiv</span>'}</td><td>${p.done} / ${p.due}</td>
+    <div class="tbl"><table><thead><tr><th>Code</th><th>Status</th><th>Beantwortet</th><th>Quote</th><th>Einträge</th><th>Push</th><th>Zuletzt aktiv</th></tr></thead><tbody>
+    ${per.map((p) => `<tr><td class="mono">${esc(p.code)}</td><td>${p.active ? '<span class="pill ok">aktiv</span>' : '<span class="pill err">inaktiv</span>'}</td><td>${p.done} / ${p.due}</td>
       <td><div class="row"><div class="bar"><i style="width:${Math.round((p.rate ?? 0) * 100)}%"></i></div><span class="mono small">${p.rate == null ? "–" : Math.round(p.rate * 100) + "%"}</span></div></td>
       <td>${p.entries}</td><td>${p.esm_push_subscriptions.length ? '<span class="pill ok">an</span>' : '<span class="pill">aus</span>'}</td><td>${dt(p.last_seen)}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Noch keine Teilnehmenden.</td></tr>`}
     </tbody></table></div>`;
@@ -242,31 +242,30 @@ async function participants() {
   const coh = Object.fromEntries(S.cohorts.map((c) => [c.id, c]));
   M().innerHTML = head(S.study.title, "Teil<em>nehmende</em>", `<button class="btn ghost" id="consCsv">Einwilligungen (CSV)</button><button class="btn ghost" id="print">Einladungsblätter</button><button class="btn primary" id="add">Codes erzeugen</button>`) + `
     <p class="small muted">App-Link für Einladungen: <span class="mono">${esc(appUrl())}</span> · <a href="#" id="setUrl">ändern</a></p>
-    <div class="tbl"><table><thead><tr><th>Code</th><th>Bezeichnung</th><th>Kohorte</th><th>Start</th><th>Einwilligung</th><th>Push</th><th>Zuletzt aktiv</th><th>Status</th><th></th></tr></thead><tbody>
-    ${list.map((p) => `<tr data-id="${p.id}"><td class="mono">${esc(p.code)}</td><td>${esc(p.label || "")}</td><td>${esc(coh[p.cohort_id]?.name || "–")}</td>
+    <div class="tbl"><table><thead><tr><th>Code</th><th>Kohorte</th><th>Start</th><th>Einwilligung</th><th>Push</th><th>Zuletzt aktiv</th><th>Status</th><th></th></tr></thead><tbody>
+    ${list.map((p) => `<tr data-id="${p.id}"><td class="mono">${esc(p.code)}</td><td>${esc(coh[p.cohort_id]?.name || "–")}</td>
       <td>${d8(p.start_date || coh[p.cohort_id]?.start_date)}${p.start_date ? "" : ' <span class="muted small">(Kohorte)</span>'}</td>
       <td>${consCell(p)}</td><td>${p.esm_push_subscriptions.length ? '<span class="pill ok">an</span>' : '<span class="pill">aus</span>'}</td><td>${dt(p.last_seen)}</td>
       <td>${statCell(p)}</td>
-      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="test">Test senden</button><button class="btn ghost small" data-a="link">Link</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="9" class="muted">Noch keine Teilnehmenden – erzeuge Codes.</td></tr>`}
+      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="test">Test senden</button><button class="btn ghost small" data-a="link">Link</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`).join("") || `<tr><td colspan="8" class="muted">Noch keine Teilnehmenden – öffne die Selbstanmeldung per QR-Code unter „Kurse & Kohorten“ oder erzeuge Codes.</td></tr>`}
     </tbody></table></div>`;
   document.getElementById("setUrl").onclick = (e) => { e.preventDefault(); const u = prompt("Öffentliche Adresse der Teilnehmer-App (z. B. https://learningtraces.deine-domain.at/):", appUrl()); if (u) { localStorage.setItem("ls_app_url", u.endsWith("/") ? u : u + "/"); participants(); } };
   document.getElementById("add").onclick = () => dialog({
     eyebrow: "Teilnehmende", title: "Codes erzeugen", ok: "Erzeugen",
     html: `<div class="row"><label class="field"><span>Anzahl</span><input id="n" type="number" min="1" max="200" value="10"></label>
       <label class="field"><span>Kohorte</span><select id="c"><option value="">– keine –</option>${S.cohorts.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></label></div>
-      <div class="row"><label class="field"><span>Bezeichnung (Präfix, optional)</span><input id="l" placeholder="z. B. ANP25-"></label>
-      <label class="field"><span>Eigenes Startdatum (sonst Kohorte)</span><input id="s" type="date"></label></div>
-      <p class="small muted">Codes sind 8-stellig, ohne verwechselbare Zeichen. Klarnamen bitte nicht hier, sondern in einer getrennten, lokal gespeicherten Zuordnungsliste führen.</p>`,
+      <div class="row"><label class="field" style="max-width:320px"><span>Eigenes Startdatum (sonst Kohorte)</span><input id="s" type="date"></label></div>
+      <div class="notice small">Anonyme Teilnahme: Die Codes sind zufällig und mit keiner Person verknüpft. Gib die Einladungsblätter ungeordnet aus (z. B. aus einem Stapel ziehen lassen) und notiere nicht, wer welchen Code erhält. Noch einfacher ist die Selbstanmeldung per QR-Code unter „Kurse & Kohorten“.</div>`,
     onOk: async (b) => {
-      const n = Math.min(200, Math.max(1, +val(b, "#n") || 1)), pre = val(b, "#l");
-      const rows = Array.from({ length: n }, (_, i) => ({ study_id: S.study.id, cohort_id: val(b, "#c") || null, start_date: val(b, "#s") || null, label: pre ? pre + String(i + 1).padStart(2, "0") : null }));
+      const n = Math.min(200, Math.max(1, +val(b, "#n") || 1));
+      const rows = Array.from({ length: n }, () => ({ study_id: S.study.id, cohort_id: val(b, "#c") || null, start_date: val(b, "#s") || null }));
       must(await sb.from("esm_participants").insert(rows));
       await sb.rpc("esm_generate_deliveries"); toast(`${n} Codes erzeugt`); participants();
     },
   });
   document.getElementById("print").onclick = () => printInvites(list.filter((p) => p.active));
-  document.getElementById("consCsv").onclick = () => download(`${slug(S.study.title)}_einwilligungen_${today()}.csv`, csv([["code", "bezeichnung", "kohorte", "einwilligung_version", "eingewilligt_am", "teilnahme_beendet_am", "loeschung_gewuenscht"],
-    ...list.map((p) => { const c = cons.filter((x) => x.participant_id === p.id).sort((a, b) => b.version - a.version)[0]; return [p.code, p.label, coh[p.cohort_id]?.name, c?.version, c?.consented_at, p.withdrawn_at, p.withdrawn_at ? (p.withdrawal_delete ? "ja" : "nein") : ""]; })]));
+  document.getElementById("consCsv").onclick = () => download(`${slug(S.study.title)}_einwilligungen_${today()}.csv`, csv([["code", "kohorte", "einwilligung_version", "eingewilligt_am", "teilnahme_beendet_am", "loeschung_gewuenscht"],
+    ...list.map((p) => { const c = cons.filter((x) => x.participant_id === p.id).sort((a, b) => b.version - a.version)[0]; return [p.code, coh[p.cohort_id]?.name, c?.version, c?.consented_at, p.withdrawn_at, p.withdrawn_at ? (p.withdrawal_delete ? "ja" : "nein") : ""]; })]));
   M().querySelectorAll("tr[data-id]").forEach((tr) => tr.querySelectorAll("button").forEach((b) => b.onclick = () => {
     const p = list.find((x) => x.id === tr.dataset.id);
     if (b.dataset.a === "test") {
@@ -279,8 +278,7 @@ async function participants() {
     if (b.dataset.a === "link") { navigator.clipboard.writeText(appUrl() + "?code=" + p.code); toast("Einladungslink kopiert"); return; }
     dialog({
       eyebrow: p.code, title: "Teilnehmer:in bearbeiten",
-      html: `<label class="field"><span>Bezeichnung</span><input id="l" value="${esc(p.label || "")}"></label>
-        <div class="row"><label class="field"><span>Kohorte</span><select id="c"><option value="">– keine –</option>${S.cohorts.map((c) => `<option value="${c.id}" ${c.id === p.cohort_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+      html: `<div class="row"><label class="field"><span>Kohorte</span><select id="c"><option value="">– keine –</option>${S.cohorts.map((c) => `<option value="${c.id}" ${c.id === p.cohort_id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
         <label class="field"><span>Eigenes Startdatum</span><input id="s" type="date" value="${p.start_date || ""}"></label></div>
         <label class="check"><input type="checkbox" id="a" ${p.active ? "checked" : ""}> aktiv (erhält Abfragen)</label>
         <hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><button type="button" class="btn danger small" id="del">Teilnehmer:in inkl. aller Antworten löschen</button>`,
@@ -293,7 +291,7 @@ async function participants() {
       },
       onOk: async (b) => {
         const startChanged = (val(b, "#s") || null) !== p.start_date || (val(b, "#c") || null) !== p.cohort_id;
-        must(await sb.from("esm_participants").update({ label: val(b, "#l") || null, cohort_id: val(b, "#c") || null, start_date: val(b, "#s") || null, active: b.querySelector("#a").checked }).eq("id", p.id));
+        must(await sb.from("esm_participants").update({ cohort_id: val(b, "#c") || null, start_date: val(b, "#s") || null, active: b.querySelector("#a").checked }).eq("id", p.id));
         if (startChanged) await sb.from("esm_deliveries").delete().eq("participant_id", p.id).is("completed_at", null).is("notified_at", null);
         await sb.rpc("esm_generate_deliveries"); participants();
       },
@@ -406,7 +404,7 @@ async function cohorts() {
             .q svg{width:340px;height:340px} ol{display:inline-block;text-align:left;font-size:18px;line-height:1.7;margin-top:26px} .s{font-size:13px;color:#768692;margin-top:26px}</style></head><body>
             <div class="e">● Learning Traces · Anmeldung zur Studie</div><h1>${esc(S.study.title)}</h1><h2>${esc(c.name)}</h2><div class="q">${q.createSvgTag(8, 0)}</div>
             <ol><li>QR-Code mit der Handykamera scannen</li><li>„Teilnahme starten“ antippen und den persönlichen Code notieren</li><li>Studieninformation lesen und einwilligen</li><li>App zum Home-Bildschirm hinzufügen und Erinnerungen erlauben</li></ol>
-            <p class="s">Die Teilnahme ist freiwillig und pseudonym.</p><script>setTimeout(()=>print(),400)<\/script></body></html>`);
+            <p class="s">Die Teilnahme ist freiwillig. Dein Name wird nicht erfasst.</p><script>setTimeout(()=>print(),400)<\/script></body></html>`);
           w.document.close();
         };
       },
@@ -590,7 +588,7 @@ async function responses() {
   const f = S.rf || (S.rf = { p: "", pr: "", from: "", to: "" });
   M().innerHTML = head(S.study.title, "<em>Antworten</em>") + `
     <div class="row noprint" style="margin-bottom:18px">
-      <label class="field"><span>Teilnehmer:in</span><select id="fp"><option value="">alle</option>${parts.map((p) => `<option value="${p.id}" ${f.p === p.id ? "selected" : ""}>${esc(p.code)} ${esc(p.label || "")}</option>`).join("")}</select></label>
+      <label class="field"><span>Teilnehmer:in</span><select id="fp"><option value="">alle</option>${parts.map((p) => `<option value="${p.id}" ${f.p === p.id ? "selected" : ""}>${esc(p.code)}</option>`).join("")}</select></label>
       <label class="field"><span>Abfrage</span><select id="fpr"><option value="">alle</option>${S.prompts.map((p) => `<option value="${p.id}" ${f.pr === p.id ? "selected" : ""}>${esc(p.title)}</option>`).join("")}</select></label>
       <label class="field"><span>von</span><input id="ff" type="date" value="${f.from}"></label><label class="field"><span>bis</span><input id="ft" type="date" value="${f.to}"></label></div>
     <div id="rl"><p class="muted">Lade …</p></div>`;
@@ -605,9 +603,9 @@ async function responses() {
     const h = g[0]; g.sort((a, b) => order(a) - order(b));
     return `<div class="sub"><div class="row" style="margin-bottom:10px"><span class="pill orange mono">${esc(h.esm_participants.code)}</span><b>${esc(h.esm_prompts?.title || "gelöschte Abfrage")}</b>${h.delivery_id ? "" : '<span class="pill">selbst gestartet</span>'}<span style="flex:1"></span><span class="small muted">${dt(h.created_at)}</span></div>
       ${g.map((r) => `<div class="ans"><div class="qlabel">${esc(r.question_label)}</div>
-        ${r.audio_path ? `<div class="row"><button class="btn ghost small" data-play="${esc(r.audio_path)}">▶ Audio laden</button><span class="mono small muted">${r.audio_seconds ? Math.floor(r.audio_seconds / 60) + ":" + String(Math.round(r.audio_seconds % 60)).padStart(2, "0") + " min" : ""}</span><span class="aud"></span></div>
+        ${(r.audio_path || r.question_type === "audio") ? `<div class="row">${r.audio_path ? `<button class="btn ghost small" data-play="${esc(r.audio_path)}">▶ Audio laden</button>` : `<span class="pill">Audio gelöscht${r.audio_deleted_at ? " am " + d8(r.audio_deleted_at.slice(0, 10)) : ""}</span>`}<span class="mono small muted">${r.audio_seconds ? Math.floor(r.audio_seconds / 60) + ":" + String(Math.round(r.audio_seconds % 60)).padStart(2, "0") + " min" : ""}</span><span class="aud"></span></div>
           <label class="field" style="margin:10px 0 0"><span>Transkript${r.transcript_model ? " · " + esc(r.transcript_model) : ""}</span><textarea data-tr="${r.id}" style="min-height:90px" placeholder="Noch kein Transkript – „Transkribieren“ klicken oder Text einfügen …">${esc(r.transcript || "")}</textarea></label>
-          <div class="row"><button class="btn ghost small" data-asr="${r.id}">${r.transcript ? "Neu transkribieren" : "Transkribieren"}</button><label class="check"><input type="checkbox" data-chk="${r.id}" ${r.transcript_checked ? "checked" : ""}> geprüft</label><span class="small muted" data-asrmsg="${r.id}"></span></div>`
+          <div class="row">${r.audio_path ? `<button class="btn ghost small" data-asr="${r.id}">${r.transcript ? "Neu transkribieren" : "Transkribieren"}</button>` : ""}<label class="check"><input type="checkbox" data-chk="${r.id}" ${r.transcript_checked ? "checked" : ""}> geprüft</label><span class="small muted" data-asrmsg="${r.id}"></span></div>`
         : r.value_num != null ? `<span class="pill">${esc(r.value_num)}</span>` : `<div style="white-space:pre-wrap">${esc(r.value_text)}</div>`}</div>`).join("")}</div>`;
   }).join("") + (rows.length === 1000 ? `<p class="small muted">Anzeige auf 1000 Antworten begrenzt – bitte Filter nutzen oder exportieren.</p>` : "") : `<p class="muted">Keine Antworten für diese Auswahl.</p>`;
   M().querySelectorAll("[data-play]").forEach((b) => b.onclick = async () => {
@@ -671,8 +669,8 @@ function exportTab() {
   document.getElementById("e2").onclick = async () => {
     const rows = must(await sb.from("esm_deliveries").select("due_at, expires_at, notified_at, reminded_at, completed_at, occurrence, esm_participants!inner(code, label, study_id, cohort_id), esm_prompts(title, phase), esm_schedules(label)").eq("esm_participants.study_id", S.study.id).order("due_at"));
     const co = Object.fromEntries(S.cohorts.map((c) => [c.id, c.name]));
-    download(`${slug(S.study.title)}_compliance_${today()}.csv`, csv([["code", "bezeichnung", "kohorte", "zeitplan", "wiederholung", "abfrage", "phase", "faellig", "ablauf", "benachrichtigt", "erinnert", "beantwortet", "status"],
-      ...rows.map((r) => [r.esm_participants.code, r.esm_participants.label, co[r.esm_participants.cohort_id], r.esm_schedules?.label, r.occurrence + 1, r.esm_prompts?.title, r.esm_prompts?.phase, r.due_at, r.expires_at, r.notified_at, r.reminded_at, r.completed_at,
+    download(`${slug(S.study.title)}_compliance_${today()}.csv`, csv([["code", "kohorte", "zeitplan", "wiederholung", "abfrage", "phase", "faellig", "ablauf", "benachrichtigt", "erinnert", "beantwortet", "status"],
+      ...rows.map((r) => [r.esm_participants.code, co[r.esm_participants.cohort_id], r.esm_schedules?.label, r.occurrence + 1, r.esm_prompts?.title, r.esm_prompts?.phase, r.due_at, r.expires_at, r.notified_at, r.reminded_at, r.completed_at,
         r.completed_at ? "beantwortet" : new Date(r.due_at) > new Date() ? "geplant" : new Date(r.expires_at) < new Date() ? "verpasst" : "offen"])]));
   };
   document.getElementById("e3").onclick = async () => {
@@ -698,8 +696,8 @@ async function responseRows() {
   return rows.map((r) => ({ ...r, cohort: co[r.esm_participants.cohort_id] || "", start: r.esm_participants.start_date || cs[r.esm_participants.cohort_id] || null,
     audio_file: r.audio_path ? `${r.esm_participants.code}_${r.created_at.slice(0, 10)}_${slug(r.esm_prompts?.title || "abfrage")}_${r.question_id}_${r.submission_id.slice(0, 6)}.${r.audio_path.split(".").pop()}` : "" }));
 }
-const toCsvRows = (rows) => csv([["submission_id", "code", "bezeichnung", "kohorte", "abfrage", "phase", "ausgeloest", "faellig", "beantwortet_am", "frage_id", "frage", "typ", "text", "wert", "audiodatei", "audio_sekunden", "transkript"],
-  ...rows.map((r) => [r.submission_id, r.esm_participants.code, r.esm_participants.label, r.cohort, r.esm_prompts?.title, r.esm_prompts?.phase, r.delivery_id ? "zeitplan" : "selbst", r.esm_deliveries?.due_at, r.created_at, r.question_id, r.question_label, r.question_type, r.value_text, r.value_num, r.audio_file, r.audio_seconds, r.transcript])], true);
+const toCsvRows = (rows) => csv([["submission_id", "code", "kohorte", "abfrage", "phase", "ausgeloest", "faellig", "beantwortet_am", "frage_id", "frage", "typ", "text", "wert", "audiodatei", "audio_sekunden", "audio_geloescht_am", "transkript"],
+  ...rows.map((r) => [r.submission_id, r.esm_participants.code, r.cohort, r.esm_prompts?.title, r.esm_prompts?.phase, r.delivery_id ? "zeitplan" : "selbst", r.esm_deliveries?.due_at, r.created_at, r.question_id, r.question_label, r.question_type, r.value_text, r.value_num, r.audio_file, r.audio_seconds, r.audio_deleted_at, r.transcript])], true);
 async function responsesCsv() { return toCsvRows(await responseRows()); }
 function csv(rows, raw) { const s = rows.map((r) => r.map((v) => v == null ? "" : /[;"\n\r]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v)).join(";")).join("\r\n"); return s; }
 function download(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["﻿" + text], { type: "text/csv;charset=utf-8" })); a.download = name; a.click(); }
@@ -759,6 +757,8 @@ async function transcribeTab() {
   M().innerHTML = head(S.study.title, "<em>Transkription</em>") + `<p class="muted">Lade …</p>`;
   const rows = must(await sb.from("esm_responses").select("id, audio_path, audio_seconds, transcript, transcript_checked, created_at, esm_participants!inner(code, study_id)").eq("esm_participants.study_id", S.study.id).not("audio_path", "is", null).order("created_at"));
   const open = rows.filter((r) => !r.transcript), done = rows.filter((r) => r.transcript), pref = asrPrefs();
+  const deletable = rows.filter((r) => r.transcript && r.transcript_checked);
+  const { count: nDeleted } = await sb.from("esm_responses").select("id, esm_participants!inner(study_id)", { count: "exact", head: true }).eq("esm_participants.study_id", S.study.id).not("audio_deleted_at", "is", null);
   M().innerHTML = head(S.study.title, "<em>Transkription</em>") + `
     <div class="grid g4">
       <div class="card kpi"><span>Audios gesamt</span><b>${rows.length}</b></div>
@@ -775,6 +775,29 @@ async function transcribeTab() {
       <div id="alog" class="mono small" style="margin-top:14px;white-space:pre-wrap"></div>
       <p class="small muted" style="margin-top:14px">Automatische Transkripte enthalten Fehler (Dialekt, Fachbegriffe, vereinzelt erfundene Passagen bei Stille). Bitte jedes Transkript unter „Antworten“ gegenhören, korrigieren und als „geprüft“ markieren. Ein Abschnitt pro Zeile – solange die Zeilenzahl gleich bleibt, bleiben die Zeitmarken für MAXQDA erhalten.</p>
     </div>`;
+  M().insertAdjacentHTML("beforeend", `<div class="card" style="margin-top:14px;max-width:860px" id="delCard">
+      <h3>Audios <em>löschen</em> (Anonymisierung)</h3>
+      <p class="small muted">Stimmen sind personenbezogen und können erkannt werden. Für anonyme Daten werden die Audiodateien gelöscht, sobald das Transkript geprüft und von identifizierenden Angaben (Namen, Orte, Arbeitgeber) bereinigt ist. Gelöscht werden nur Audios, deren Transkript als „geprüft“ markiert ist. Das lässt sich nicht rückgängig machen.</p>
+      <p class="small">${deletable.length} Audios mit geprüftem Transkript · ${nDeleted ?? 0} bereits gelöscht</p>
+      <div class="row"><button class="btn danger small" id="delGo" ${deletable.length ? "" : "disabled"}>Audios der ${deletable.length} geprüften Transkripte löschen …</button></div><div id="delStep"></div></div>`);
+  document.getElementById("delGo").onclick = () => {
+    document.getElementById("delStep").innerHTML = `<div class="row" style="margin-top:12px"><label class="field" style="max-width:260px;margin:0"><span>Zur Bestätigung LÖSCHEN eintippen</span><input id="delWord" autocomplete="off"></label><button class="btn danger small" id="delDo">Endgültig löschen</button><button class="btn ghost small" id="delNo">Abbrechen</button></div><div id="delMsg" class="small muted" style="margin-top:8px"></div>`;
+    document.getElementById("delNo").onclick = () => { document.getElementById("delStep").innerHTML = ""; };
+    document.getElementById("delDo").onclick = async () => {
+      const msg = document.getElementById("delMsg");
+      if (document.getElementById("delWord").value.trim() !== "LÖSCHEN") { msg.textContent = "Bitte genau LÖSCHEN eintippen."; return; }
+      document.getElementById("delDo").disabled = true; let n = 0;
+      for (let i = 0; i < deletable.length; i += 50) {
+        const part = deletable.slice(i, i + 50);
+        msg.textContent = `Lösche ${Math.min(i + 50, deletable.length)} / ${deletable.length} …`;
+        const { error } = await sb.storage.from("esm-audio").remove(part.map((r) => r.audio_path));
+        if (error) { msg.textContent = "Fehler beim Löschen: " + error.message; return; }
+        must(await sb.from("esm_responses").update({ audio_path: null, audio_deleted_at: new Date().toISOString() }).in("id", part.map((r) => r.id)));
+        n += part.length;
+      }
+      toast(`${n} Audiodateien gelöscht`); transcribeTab();
+    };
+  };
   document.getElementById("al").value = pref.lang;
   document.getElementById("am").onchange = (e) => localStorage.setItem("ls_asr_model", e.target.value);
   document.getElementById("al").onchange = (e) => localStorage.setItem("ls_asr_lang", e.target.value);
@@ -809,7 +832,8 @@ function maxqdaBuild(rows, prompts, study, opt = {}) {
   const qorder = (r) => { const p = prompts.find((x) => x.id === r.prompt_id); const i = p ? p.questions.findIndex((q) => q.id === r.question_id) : -1; return i < 0 ? 99 : i; };
   const flat = (r) => (r.transcript || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean).join(" ");
   const usable = (r) => r.transcript && (!opt.onlyChecked || r.transcript_checked);
-  const content = (r) => r.audio_path ? (usable(r) ? flat(r) : "[Audioantwort – noch nicht " + (r.transcript ? "geprüft" : "transkribiert") + "]") : r.value_num != null ? String(r.value_num) : (r.value_text || "");
+  const isAudio = (r) => !!r.audio_path || r.question_type === "audio";
+  const content = (r) => isAudio(r) ? (usable(r) ? flat(r) : "[Audioantwort – noch nicht " + (r.transcript ? "geprüft" : "transkribiert") + "]") : r.value_num != null ? String(r.value_num) : (r.value_text || "");
   // Einträge (Submission) bilden
   const subs = new Map();
   for (const r of rows) { if (!subs.has(r.submission_id)) subs.set(r.submission_id, []); subs.get(r.submission_id).push(r); }
@@ -832,25 +856,26 @@ function maxqdaBuild(rows, prompts, study, opt = {}) {
     });
   }
   const firstRow = (code) => entries.find((e) => e.code === code).h;
-  const v1 = [["Document group", "Document name", "Bezeichnung", "Kohorte", "Studienstart", "Anzahl Eintraege", "Erster Eintrag", "Letzter Eintrag"],
-    ...persons.map((code) => { const es = entries.filter((e) => e.code === code), h = firstRow(code); return [GROUP, code, h.esm_participants.label || "", h.cohort || "", h.start || "", es.length, es[0].lt.date, es[es.length - 1].lt.date]; })];
+  const v1 = [["Document group", "Document name", "Kohorte", "Studienstart", "Anzahl Eintraege", "Erster Eintrag", "Letzter Eintrag"],
+    ...persons.map((code) => { const es = entries.filter((e) => e.code === code), h = firstRow(code); return [GROUP, code, h.cohort || "", h.start || "", es.length, es[0].lt.date, es[es.length - 1].lt.date]; })];
 
   // 2) Ein Dokument pro Eintrag (Excel-Import: Text wird mit Spaltenkopf codiert, $-Spalten = Variablen)
   const textCols = [], numCols = [];
-  for (const e of entries) for (const r of e.g) { const c = qcode(r); if (r.value_num != null && !r.audio_path && r.value_text == null) { if (!numCols.includes(c)) numCols.push(c); } else if (!textCols.includes(c)) textCols.push(c); }
+  for (const e of entries) for (const r of e.g) { const c = qcode(r); if (r.value_num != null && !isAudio(r) && r.value_text == null) { if (!numCols.includes(c)) numCols.push(c); } else if (!textCols.includes(c)) textCols.push(c); }
   const seen = new Map();
-  const t2 = [["Document group", "Document name", ...textCols, "$Code", "$Bezeichnung", "$Kohorte", "$Abfrage", "$Phase", "$Datum", "$Uhrzeit", "$Tag seit Start", "$Ausgeloest", ...numCols.map((c) => "$" + c)],
+  const t2 = [["Document group", "Document name", ...textCols, "$Code", "$Kohorte", "$Abfrage", "$Phase", "$Datum", "$Uhrzeit", "$Tag seit Start", "$Ausgeloest", ...numCols.map((c) => "$" + c)],
     ...entries.map((e) => {
       let name = mxName(`${e.lt.date} ${e.lt.time.replace(":", "")} ${e.prompt}`, 60); const k = e.code + "|" + name, n = (seen.get(k) || 0) + 1; seen.set(k, n); if (n > 1) name = mxName(name, 56) + " (" + n + ")";
       const by = (c, num) => { const r = e.g.find((x) => qcode(x) === c && (num ? x.value_num != null : true)); return r ? (num ? Number(r.value_num) : content(r)) : ""; };
-      return [e.code, name, ...textCols.map((c) => by(c, false)), e.code, e.h.esm_participants.label || "", e.h.cohort || "", e.prompt, e.phase, e.lt.date, e.lt.time, e.day ?? "", e.h.delivery_id ? "Zeitplan" : "selbst", ...numCols.map((c) => by(c, true))];
+      return [e.code, name, ...textCols.map((c) => by(c, false)), e.code, e.h.cohort || "", e.prompt, e.phase, e.lt.date, e.lt.time, e.day ?? "", e.h.delivery_id ? "Zeitplan" : "selbst", ...numCols.map((c) => by(c, true))];
     })];
 
   // 3) Audio-Transkripte mit Zeitmarken (je Audio eine RTF-Datei, Audiodatei gleichen Namens)
   const files = [], audio = []; let missing = 0, nAudio = 0;
   for (const e of entries) for (const r of e.g) {
-    if (!r.audio_path) continue; nAudio++;
+    if (!isAudio(r)) continue; nAudio++;
     if (!usable(r)) { missing++; continue; }
+    if (!r.audio_path) continue;
     const base = r.audio_file.replace(/\.[^.]+$/, "");
     const segs = Array.isArray(r.transcript_segments) && r.transcript_segments.length ? r.transcript_segments : null;
     const paras = segs ? segs.map((g) => (g.s != null ? mxTs(g.s) + " " : "") + g.t) : (r.transcript || "").split(/\r?\n/).filter((l) => l.trim());
@@ -877,7 +902,8 @@ function maxqdaBuild(rows, prompts, study, opt = {}) {
     "HINWEISE", "- Varianten 1 und 2 enthalten dieselben Inhalte; bitte nur eine davon in ein Projekt importieren, sonst sind Segmente doppelt.",
     "- Kurznamen der Fragen (MAXQDA-Codes) legst du im Forschungsbereich unter Abfragen > Frage > \"Kurzname für MAXQDA-Code\" fest.",
     "- Zeiten in Europe/Vienna. \"Tag seit Start\" = Tage seit Studienstart der Person bzw. Kohorte.",
-    "- Daten sind pseudonym (Teilnahmecode). Zuordnungsliste Code–Person getrennt aufbewahren.",
+    "- Die Teilnahmecodes sind zufällig und mit keiner Person verknüpft; es gibt keine Zuordnungsliste.",
+    "- Bitte vor der Weitergabe prüfen, ob Transkripte Namen, Orte oder andere identifizierende Angaben enthalten. Audiodateien enthalten die Stimme und sind nicht anonym.",
   ].join("\r\n");
   files.unshift({ name: "LIESMICH_MAXQDA.txt", text: "\ufeff" + readme }, { name: "1_Pro-Person_Preprocessor.rtf", text: mxRtf(p1) }, { name: "1_Pro-Person_Variablen.xlsx", rows: v1 }, { name: "2_Pro-Eintrag_Import.xlsx", rows: t2 });
   return { files, audio, stats: { persons: persons.length, entries: entries.length, audio: nAudio, missing } };
@@ -949,17 +975,17 @@ const WZ_INFO_TEMPLATE = `# Worum geht es?
 Die Teilnahme ist freiwillig. Du kannst jederzeit ohne Angabe von Gründen und ohne Nachteile aufhören.
 
 # Was passiert mit deinen Daten?
-[Pseudonymisierung über den Teilnahmecode, Speicherort (Server in der EU), Transkription der Sprachaufnahmen, wer Zugriff hat, Speicherdauer und Löschung, Veröffentlichung nur in anonymisierter Form]
+[Anonyme Teilnahme über einen zufälligen Code, der mit keiner Person verknüpft ist; kein Name, keine E-Mail-Adresse. Sprachaufnahmen werden verschriftlicht, von identifizierenden Angaben bereinigt und danach gelöscht (Frist nennen). Speicherort (Server in der EU), wer Zugriff hat, Speicherdauer, Veröffentlichung nur in anonymisierter Form]
 
 # Deine Rechte
-[Auskunft, Berichtigung, Löschung, Widerruf der Einwilligung, Beschwerderecht bei der Datenschutzbehörde]
+[Widerruf und Löschung jederzeit in der App mit dem eigenen Code; weil der Code mit keiner Person verknüpft ist, kann die Studienleitung Daten nur mit diesem Code zuordnen. Beschwerderecht bei der Datenschutzbehörde]
 
 # Ethikvotum
 [Ethikkommission und Nummer des Votums]`;
 const WZ_CONSENT_ITEMS = ["Ich habe die Studieninformation gelesen und verstanden.", "Ich nehme freiwillig teil und weiß, dass ich meine Einwilligung jederzeit ohne Angabe von Gründen widerrufen kann.", "Ich bin mit der Verarbeitung meiner Daten einschließlich der Sprachaufnahmen wie beschrieben einverstanden."];
 const wzDefault = () => ({ step: 0, max: 0, title: "", description: "", welcome: "", consent_required: true, info: "", consent_text: "Mit deiner Einwilligung bestätigst du die folgenden Punkte:", consent_items: WZ_CONSENT_ITEMS.join("\n"), contact: "",
   cohorts: [{ name: "", start: "", days: [] }], prompt: { title: "", phase: "", intro: "", self: false, questions: [{ type: "audio", label: "", required: true, code: "" }] },
-  sched: { none: false, mode: "course", off: 0, date: "", tf: "18:00", tt: "", rc: 1, re: 1, ex: 24, rm: 120, label: "" }, n: 10, prefix: "", cohortIdx: 0 });
+  sched: { none: false, mode: "course", off: 0, date: "", tf: "18:00", tt: "", rc: 1, re: 1, ex: 24, rm: 120, label: "" }, n: 0, cohortIdx: 0 });
 function wzStart() { try { S.wz = JSON.parse(localStorage.getItem("ls_wizard")) || wzDefault(); } catch { S.wz = wzDefault(); } S.tab = "wizard"; render(); }
 const wzSave = () => localStorage.setItem("ls_wizard", JSON.stringify(S.wz));
 const wzGet = (path) => path.split(".").reduce((o, k) => o?.[k], S.wz);
@@ -1038,8 +1064,8 @@ function wizard() {
       ${wzIn("sched.ex", "Beantwortbar für (Stunden)", 'type="number" min="1"')}${wzIn("sched.rm", "Erinnerung nach (Minuten, leer = keine)", 'type="number" min="5"')}</div>
     <div class="notice small" id="schedSum"></div>
     ${s.mode === "course" ? `<p class="small muted" style="margin-top:10px">Den zweiten Trigger am Kurstag, die Post-Kurs-Phase und die Follow-ups legst du danach in einem Schritt an: „Zeitplan“ → „Kursbegleitendes Schema …“.</p>` : ""}`}`; }
-  if (i === 5) body = `<p class="muted">Jede Person bekommt einen zufälligen 8-stelligen Code. Namen werden in der App nicht gespeichert – führe die Zuordnung Code–Person getrennt und nur lokal. Weitere Codes kannst du jederzeit nachträglich erzeugen.</p>
-    <div class="row">${wzIn("n", "Anzahl Codes (0 = später)", 'type="number" min="0" max="200"', "max-width:220px")}${wzIn("prefix", "Bezeichnung (Präfix, optional)", 'placeholder="z. B. ANP26-"')}
+  if (i === 5) body = `<p class="muted">Die Teilnahme ist anonym: Jede Person bekommt einen zufälligen 8-stelligen Code, der mit keiner Person verknüpft ist. Am einfachsten melden sich Teilnehmende selbst über den QR-Code ihres Kurses an („Kurse & Kohorten“ → „QR-Code“) – dann brauchst du hier keine Codes. Alternativ erzeugst du Codes vorab und gibst die Einladungsblätter ungeordnet aus.</p>
+    <div class="row">${wzIn("n", "Anzahl vorab erzeugter Codes (0 = Selbstanmeldung per QR-Code)", 'type="number" min="0" max="200"', "max-width:420px")}
       ${cohortsNamed.length > 1 ? `<label class="field"><span>Kohorte</span><select data-b="cohortIdx" data-num="1">${cohortsNamed.map((c, k) => `<option value="${k}" ${+w.cohortIdx === k ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : ""}</div>`;
   if (i === 6) { const s = w.sched, qn = w.prompt.questions.length;
     const line = (k, t, v) => `<tr><td class="mono small muted" style="width:32px">${String(k + 1).padStart(2, "0")}</td><td style="width:210px"><b>${t}</b></td><td>${v}</td><td style="text-align:right"><button type="button" class="btn ghost small" data-go="${k}">Ändern</button></td></tr>`;
@@ -1049,7 +1075,7 @@ function wizard() {
       ${line(2, "Kohorten", cohortsNamed.length ? cohortsNamed.map((c) => `${esc(c.name)} (${(c.days || []).length ? (c.days.length === 1 ? "1 Kurstag" : c.days.length + " Kurstage") + ", ab " + d8(c.days[0]) : "Start " + d8(c.start)})`).join(", ") : "keine")}
       ${line(3, "Abfrage", `${esc(w.prompt.title)} · ${qn} ${qn === 1 ? "Frage" : "Fragen"} (${w.prompt.questions.map((q) => QTYPES[q.type]).join(", ")})${w.prompt.self ? " · selbst startbar" : ""}`)}
       ${line(4, "Zeitplan", s.none ? "keiner" : wzSchedText())}
-      ${line(5, "Teilnehmende", +w.n > 0 ? `${+w.n} Codes${w.prefix ? " · " + esc(w.prefix) + "01 …" : ""}` : "später")}
+      ${line(5, "Teilnehmende", +w.n > 0 ? `${+w.n} Codes vorab` : "Selbstanmeldung per QR-Code")}
     </tbody></table></div>`; }
   M().innerHTML = `<div class="head"><div><div class="eyebrow">Neue Studie · Schritt ${i + 1} von ${WZ_STEPS.length}</div><h1>${["Wie heißt deine <em>Studie</em>?", "Information & <em>Einwilligung</em>", "Wer nimmt <em>wann</em> teil?", "Was möchtest du <em>fragen</em>?", "Wann kommt die <em>Abfrage</em>?", "Zugänge für <em>Teilnehmende</em>", "Alles <em>bereit</em>?"][i]}</h1></div>
       <div class="row"><button class="btn ghost small" id="wzDiscard">Entwurf verwerfen</button></div></div>
@@ -1109,11 +1135,11 @@ async function wzCreate() {
       time_from: s.tf || "18:00", time_to: s.tt || null, repeat_count: s.mode === "course" ? 1 : Math.max(1, +s.rc || 1), repeat_every: s.mode === "course" ? 1 : Math.max(1, +s.re || 1), expires_minutes: Math.max(1, +s.ex || 24) * 60, reminder_minutes: s.rm ? +s.rm : null }));
     const n = Math.min(200, Math.max(0, +w.n || 0));
     if (n) { const c = cohorts.find((x) => x.name === named[+w.cohortIdx || 0]?.name.trim()) || cohorts[0];
-      chk(await sb.from("esm_participants").insert(Array.from({ length: n }, (_, k) => ({ study_id: study.id, cohort_id: c?.id || null, label: w.prefix.trim() ? w.prefix.trim() + String(k + 1).padStart(2, "0") : null })))); }
+      chk(await sb.from("esm_participants").insert(Array.from({ length: n }, (_, k) => ({ study_id: study.id, cohort_id: c?.id || null })))); }
     await sb.rpc("esm_generate_deliveries");
   } catch (e) { await sb.from("esm_studies").delete().eq("id", study.id); throw e; }
   localStorage.removeItem("ls_wizard"); S.wz = null; localStorage.setItem("ls_study", study.id);
-  await loadStudies(); S.tab = "participants"; render(); toast("Studie angelegt");
+  await loadStudies(); S.tab = "cohorts"; render(); toast("Studie angelegt – öffne jetzt die Selbstanmeldung über „QR-Code“");
 }
 
 boot();

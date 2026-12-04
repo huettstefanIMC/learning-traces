@@ -101,7 +101,7 @@ function showLogin(msg) {
       ${msg ? `<div class="notice err">${esc(msg)}</div>` : ""}
       <button class="btn primary block" type="submit">Weiter</button>
     </form>
-    <p class="small muted" style="margin-top:28px">Deine Antworten werden pseudonym unter deinem Code gespeichert (Server in der EU). Dein Name wird in der App nicht erfasst.</p>`;
+    <p class="small muted" style="margin-top:28px">Dein Name wird nicht erfasst. Dein Code ist zufällig und mit keiner Person verknüpft; die Daten liegen auf einem Server in der EU.</p>`;
   document.getElementById("loginForm").onsubmit = async (e) => {
     e.preventDefault();
     const v = document.getElementById("codeIn").value.trim().toUpperCase();
