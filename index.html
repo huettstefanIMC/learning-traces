@@ -255,7 +255,8 @@ function showConsent() {
   $view.innerHTML = `
     <div class="eyebrow">Studieninformation</div>
     <h1>${esc(s.title)}</h1>
-    <div class="card info">${rich(s.info_text) || '<p class="muted">Für diese Studie wurde noch keine Studieninformation hinterlegt.</p>'}
+    <div class="card info">${rich(s.info_text) || '<p class="muted" id="noInfo">Für diese Studie wurde noch keine Studieninformation hinterlegt.</p>'}
+      <div id="infoPdf"></div>
       ${s.contact ? `<h3>Kontakt</h3><p>${esc(s.contact).replace(/\n/g, "<br>")}</p>` : ""}</div>
     <div style="margin-top:28px" class="eyebrow">Einwilligung</div>
     <h2>Deine <em>Einwilligung</em></h2>
@@ -268,6 +269,7 @@ function showConsent() {
       <button class="btn ghost block" id="cNo">Ich möchte nicht teilnehmen</button>
     </div>
     <p class="small muted" style="margin-top:18px">Die Teilnahme ist freiwillig. Du kannst deine Einwilligung jederzeit ohne Angabe von Gründen in der App unter „Studieninformation“ widerrufen.</p>`;
+  fillInfoPdf();
   const boxes = [...$view.querySelectorAll("[data-ci]")], ok = document.getElementById("cOk");
   boxes.forEach((b) => b.onchange = () => { ok.disabled = !boxes.every((x) => x.checked); });
   ok.onclick = async () => {
@@ -289,7 +291,8 @@ function showInfo() {
     <div><button class="btn ghost small" id="back" type="button">← Zurück</button></div>
     <div style="margin-top:22px" class="eyebrow">Studieninformation</div>
     <h1>${esc(s.title)}</h1>
-    <div class="card info">${rich(s.info_text) || '<p class="muted">Keine Studieninformation hinterlegt.</p>'}
+    <div class="card info">${rich(s.info_text) || '<p class="muted" id="noInfo">Keine Studieninformation hinterlegt.</p>'}
+      <div id="infoPdf"></div>
       ${s.contact ? `<h3>Kontakt</h3><p>${esc(s.contact).replace(/\n/g, "<br>")}</p>` : ""}</div>
     ${state.consented_at ? `<p class="small muted" style="margin-top:14px">Du hast am ${fmt(state.consented_at)} eingewilligt.</p>` : ""}
     <div class="card" style="margin-top:22px" id="wd">
@@ -297,6 +300,7 @@ function showInfo() {
       <p class="small muted">Du kannst deine Teilnahme jederzeit ohne Angabe von Gründen und ohne Nachteile beenden. Du erhältst danach keine Abfragen mehr.</p>
       <button class="btn danger small" id="wd1">Teilnahme beenden …</button>
     </div>`;
+  fillInfoPdf();
   document.getElementById("back").onclick = () => showHome();
   document.getElementById("wd1").onclick = () => {
     document.getElementById("wd").innerHTML = `
@@ -316,6 +320,25 @@ function showInfo() {
       } catch (e) { const er = document.getElementById("wderr"); er.textContent = e.message; er.classList.remove("hidden"); }
     };
   };
+}
+
+// Studieninformation als PDF: Verweis wird über den Code abgefragt
+let infoPdf;
+async function loadInfoPdf() {
+  if (state?.study?.info_pdf !== undefined) return state.study.info_pdf;
+  if (infoPdf !== undefined) return infoPdf;
+  try {
+    const r = await fetch(C.SUPABASE_URL + "/rest/v1/rpc/esm_study_doc", { method: "POST", headers: { "Content-Type": "application/json", apikey: C.SUPABASE_KEY }, body: JSON.stringify({ p_code: code }) });
+    const j = r.ok ? await r.json() : null;
+    infoPdf = j?.path ? { url: C.SUPABASE_URL + "/storage/v1/object/public/esm-docs/" + j.path.split("/").map(encodeURIComponent).join("/"), name: j.name } : null;
+  } catch { return null; }
+  return infoPdf;
+}
+async function fillInfoPdf() {
+  const box = document.getElementById("infoPdf"); if (!box) return;
+  const d = await loadInfoPdf(); if (!d || !document.body.contains(box)) return;
+  document.getElementById("noInfo")?.remove();
+  box.innerHTML = `<a class="btn ghost block" href="${esc(d.url)}" target="_blank" rel="noopener" style="margin-top:14px;text-align:center;text-decoration:none">Studieninformation als PDF öffnen</a><p class="small muted" style="margin:6px 0 0;text-align:center">${esc(d.name || "Studieninformation.pdf")}</p>`;
 }
 
 // Demografische Angaben: einmalig beim ersten Einstieg (eigene Serverfunktion)
@@ -560,7 +583,7 @@ function showThanks() {
 document.getElementById("logoutBtn").onclick = () => {
   if (PREVIEW) return;
   if (!confirm("Abmelden? Du brauchst danach wieder deinen Code.")) return;
-  localStorage.removeItem("ls_code"); code = null; state = null; demoDone = false; showLogin();
+  localStorage.removeItem("ls_code"); code = null; state = null; demoDone = false; infoPdf = undefined; showLogin();
 };
 document.addEventListener("visibilitychange", () => { if (!PREVIEW && !document.hidden && state && view === "home") load(); });
 

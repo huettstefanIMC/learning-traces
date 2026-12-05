@@ -221,7 +221,7 @@ async function goLiveChecks() {
   const add = (ok, must_, text, tab) => C.push({ ok, must: must_, text, tab });
   add(!!st.title?.trim(), true, "Die Studie hat einen Titel", "study");
   if (st.consent_required) {
-    add(!!st.info_text?.trim(), true, "Studieninformation ist hinterlegt", "study");
+    add(!!st.info_text?.trim() || !!st.info_pdf_path, true, "Studieninformation ist hinterlegt (Text oder PDF)", "study");
     add(!/\[[^\]]+\]/.test(st.info_text || ""), true, "Studieninformation enthält keine Platzhalter in eckigen Klammern", "study");
     add(items.length > 0, true, "Mindestens ein Einwilligungspunkt ist angegeben", "study");
   } else add(true, false, "Einwilligung ist für diese Studie ausgeschaltet", "study");
@@ -276,7 +276,7 @@ function pvState() {
   const st = S.study, ps = S.prompts.filter((p) => p.active !== false);
   const sched = ps.filter((p) => !p.allow_self_start), self = ps.filter((p) => p.allow_self_start);
   return { participant: { code: "VORSCHAU" }, consent_required: !!st.consent_required, consented_at: new Date().toISOString(),
-    study: { title: st.title, welcome_text: st.welcome_text, info_text: st.info_text, contact: st.contact },
+    study: { title: st.title, welcome_text: st.welcome_text, info_text: st.info_text, contact: st.contact, info_pdf: st.info_pdf_path ? { url: DOC_URL(st.info_pdf_path), name: st.info_pdf_name } : null },
     consent: { text: st.consent_text, items: st.consent_items || [], version: st.consent_version },
     open: sched.slice(0, 1).map((p) => ({ delivery_id: "preview", due_at: new Date().toISOString(), expires_at: new Date(Date.now() + 864e5).toISOString(), prompt: p })),
     demographics: S.pvDemo || demoCfg(), self_prompts: self, stats: { upcoming: Math.max(sched.length - 1, 0), completed: 0, answers: 0, next_due: null }, vapid_public: null };
@@ -1211,7 +1211,13 @@ async function studyTab() {
     <p class="small muted">Version ${st.consent_version} · ${nCons ?? 0} Einwilligungen zu dieser Version. Leerzeile = neuer Absatz, Zeile mit „# “ am Anfang = Überschrift.</p>
     <label class="check" style="margin-bottom:14px"><input type="checkbox" id="cr" ${st.consent_required ? "checked" : ""}> Einwilligung (Informed Consent) vor der Teilnahme verlangen</label>
     <div class="row" style="justify-content:flex-end"><button type="button" class="btn ghost small" id="tpl">Gliederung als Vorlage einfügen</button></div>
-    <label class="field"><span>Studieninformation</span><textarea id="inf" style="min-height:260px">${esc(st.info_text || "")}</textarea></label>
+    <label class="field"><span>Studieninformation als Text</span><textarea id="inf" style="min-height:260px">${esc(st.info_text || "")}</textarea></label>
+    <div class="field"><span style="display:block;font:600 15px var(--sans);border-left:3px solid var(--orange);padding-left:9px;margin-bottom:8px">Studieninformation als PDF</span>
+      <div class="notice" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <span style="flex:1;min-width:220px">${st.info_pdf_path ? `<b>Hinterlegt:</b> <a href="${esc(DOC_URL(st.info_pdf_path))}" target="_blank" rel="noopener">${esc(st.info_pdf_name || "Studieninformation.pdf")}</a> <span class="muted small">· ${dt(st.info_pdf_at)}</span>` : "Noch kein PDF hinterlegt."}</span>
+        <input type="file" id="pdfFile" accept="application/pdf,.pdf" hidden><button type="button" class="btn ghost small" id="pdfUp">${st.info_pdf_path ? "PDF ersetzen" : "PDF hochladen"}</button>${st.info_pdf_path ? `<button type="button" class="btn danger small" id="pdfRm">Entfernen</button>` : ""}
+      </div>
+      <p class="small muted" style="margin:8px 0 0">Text und PDF lassen sich einzeln oder gemeinsam verwenden. Teilnehmende sehen den Text direkt in der App und darunter eine Schaltfläche zum Öffnen des PDF, vor der Einwilligung und später unter „Studieninformation“. Höchstens 10 MB. Das PDF ist über seinen Link ohne Anmeldung abrufbar, also keine vertraulichen Inhalte hineinschreiben. Ersetzte Fassungen bleiben gespeichert, der Wechsel steht im Änderungsprotokoll.</p></div>
     <label class="field"><span>Einleitung zur Einwilligung</span><textarea id="ct" style="min-height:60px">${esc(st.consent_text || "")}</textarea></label>
     <label class="field"><span>Einwilligungspunkte (einer pro Zeile)</span><textarea id="ci" style="min-height:110px">${esc((st.consent_items || []).join("\n"))}</textarea></label>
     <label class="field"><span>Kontakt für Rückfragen</span><textarea id="co" style="min-height:60px">${esc(st.contact || "")}</textarea></label>
@@ -1220,13 +1226,30 @@ async function studyTab() {
   document.getElementById("tpl").onclick = () => { const t = document.getElementById("inf"); t.value = t.value.trim() ? t.value.trimEnd() + "\n\n" + WZ_INFO_TEMPLATE : WZ_INFO_TEMPLATE; };
   document.getElementById("sv").onclick = async () => {
     const cr = document.getElementById("cr").checked, inf = document.getElementById("inf").value.trim(), items = document.getElementById("ci").value.split("\n").map((l) => l.trim()).filter(Boolean);
-    if (st.active && cr && !inf) return toast("Die Studie ist live: Bitte eine Studieninformation hinterlegen");
+    if (st.active && cr && !inf && !st.info_pdf_path) return toast("Die Studie ist live: Bitte eine Studieninformation hinterlegen (Text oder PDF)");
     if (st.active && cr && /\[[^\]]+\]/.test(inf)) return toast("Die Studie ist live: In der Studieninformation stehen noch Platzhalter in eckigen Klammern");
     must(await sb.from("esm_studies").update({ title: val(document, "#t"), description: val(document, "#d") || null, welcome_text: val(document, "#w") || null,
       consent_required: cr, info_text: inf || null, consent_text: val(document, "#ct") || null, consent_items: items, contact: val(document, "#co") || null,
       consent_version: st.consent_version + (document.getElementById("nv").checked ? 1 : 0) }).eq("id", st.id));
     await loadStudies(); toast("Gespeichert"); render();
   };
+  document.getElementById("pdfUp").onclick = () => document.getElementById("pdfFile").click();
+  document.getElementById("pdfFile").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    if (f.type !== "application/pdf" && !/\.pdf$/i.test(f.name)) return toast("Bitte eine PDF-Datei auswählen");
+    if (f.size > 10 * 1024 * 1024) return toast("Das PDF ist größer als 10 MB");
+    toast("PDF wird hochgeladen …");
+    const path = `${st.id}/${Date.now()}-${slug(f.name.replace(/\.pdf$/i, "")) || "studieninformation"}.pdf`;
+    const { error } = await sb.storage.from("esm-docs").upload(path, f, { contentType: "application/pdf", upsert: false });
+    if (error) return toast("Upload fehlgeschlagen: " + error.message);
+    must(await sb.from("esm_studies").update({ info_pdf_path: path, info_pdf_name: f.name, info_pdf_at: new Date().toISOString() }).eq("id", st.id).select());
+    await loadStudies(); toast("PDF hinterlegt"); render();
+  };
+  document.getElementById("pdfRm")?.addEventListener("click", async () => {
+    if (st.active && st.consent_required && !st.info_text?.trim()) return toast("Die Studie ist live und hat keinen Informationstext: Bitte zuerst einen Text eintragen oder ein neues PDF hochladen");
+    must(await sb.from("esm_studies").update({ info_pdf_path: null, info_pdf_name: null, info_pdf_at: null }).eq("id", st.id).select());
+    await loadStudies(); toast("PDF entfernt"); render();
+  });
   document.getElementById("goLive2")?.addEventListener("click", () => { S.tab = "golive"; render(); });
   document.getElementById("toDraft")?.addEventListener("click", toDraft);
   document.getElementById("del").onclick = async () => {
@@ -1630,7 +1653,8 @@ async function chartsTab() {
 // ---------- Änderungsprotokoll ----------
 const AUD_ENT = { esm_studies: "Studie", esm_cohorts: "Kohorte", esm_prompts: "Abfrage", esm_schedules: "Zeitplan", esm_schedule_overrides: "Triggerzeit der Kohorte", esm_participants: "Teilnahmecode", esm_imprint: "Impressum", esm_researchers: "Profil Forschende", esm_responses: "Antwort" };
 const AUD_ACT = { insert: "angelegt", update: "geändert", delete: "gelöscht" };
-const AUD_FLD = { demographics: "Demografische Daten", title: "Titel", description: "Beschreibung", welcome_text: "Begrüßung", timezone: "Zeitzone", active: "aktiv (live)", info_text: "Studieninformation", consent_text: "Einwilligungstext", consent_items: "Einwilligungspunkte", consent_required: "Einwilligung erforderlich", consent_version: "Version der Einwilligung", contact: "Kontakt", name: "Name", start_date: "Startdatum", course_days: "Kurstage", join_open: "Anmeldung offen", join_max: "Höchstzahl", phase: "Phase", intro: "Einleitung", questions: "Fragen", allow_self_start: "Selbststart erlaubt", sort: "Reihenfolge", fire_date: "Festes Datum", day_offset: "Abstand in Tagen", repeat_count: "Wiederholungen", repeat_every: "Wiederholung alle (Tage)", time_from: "Uhrzeit von", time_to: "Uhrzeit bis", expires_minutes: "Antwortfenster (Minuten)", reminder_minutes: "Erinnerung nach (Minuten)", label: "Bezeichnung", anchor: "Bezugspunkt", code: "Code", cohort_id: "Kohorte (ID)", prompt_id: "Abfrage (ID)", schedule_id: "Zeitplan (ID)", study_id: "Studie (ID)", withdrawn_at: "Widerruf am", withdrawal_delete: "Löschwunsch", self_enrolled: "Selbstanmeldung", body: "Text", full_name: "Name", function_title: "Funktion", role: "Rolle", institution: "Institution", contact_email: "Kontakt-E-Mail", transcript: "Transkript", transcript_model: "Transkriptionsmodell", transcript_checked: "Transkript geprüft", audio_deleted_at: "Audiodatei gelöscht am", id: "ID", user_id: "Konto (ID)" };
+const DOC_URL = (path) => C.SUPABASE_URL + "/storage/v1/object/public/esm-docs/" + path.split("/").map(encodeURIComponent).join("/");
+const AUD_FLD = { info_pdf_path: "Studieninformation PDF (Datei)", info_pdf_name: "Studieninformation PDF (Name)", info_pdf_at: "Studieninformation PDF (hochgeladen am)", demographics: "Demografische Daten", title: "Titel", description: "Beschreibung", welcome_text: "Begrüßung", timezone: "Zeitzone", active: "aktiv (live)", info_text: "Studieninformation", consent_text: "Einwilligungstext", consent_items: "Einwilligungspunkte", consent_required: "Einwilligung erforderlich", consent_version: "Version der Einwilligung", contact: "Kontakt", name: "Name", start_date: "Startdatum", course_days: "Kurstage", join_open: "Anmeldung offen", join_max: "Höchstzahl", phase: "Phase", intro: "Einleitung", questions: "Fragen", allow_self_start: "Selbststart erlaubt", sort: "Reihenfolge", fire_date: "Festes Datum", day_offset: "Abstand in Tagen", repeat_count: "Wiederholungen", repeat_every: "Wiederholung alle (Tage)", time_from: "Uhrzeit von", time_to: "Uhrzeit bis", expires_minutes: "Antwortfenster (Minuten)", reminder_minutes: "Erinnerung nach (Minuten)", label: "Bezeichnung", anchor: "Bezugspunkt", code: "Code", cohort_id: "Kohorte (ID)", prompt_id: "Abfrage (ID)", schedule_id: "Zeitplan (ID)", study_id: "Studie (ID)", withdrawn_at: "Widerruf am", withdrawal_delete: "Löschwunsch", self_enrolled: "Selbstanmeldung", body: "Text", full_name: "Name", function_title: "Funktion", role: "Rolle", institution: "Institution", contact_email: "Kontakt-E-Mail", transcript: "Transkript", transcript_model: "Transkriptionsmodell", transcript_checked: "Transkript geprüft", audio_deleted_at: "Audiodatei gelöscht am", id: "ID", user_id: "Konto (ID)" };
 const audVal = (v) => v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
 async function auditTab() {
   M().innerHTML = head(S.study.title, "Änderungs<em>protokoll</em>") + `<p class="muted">Lade …</p>`;
