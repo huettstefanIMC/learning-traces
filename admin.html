@@ -400,7 +400,7 @@ async function overview() {
   M().innerHTML = head(S.study.title, "Studien<em>übersicht</em>") + `<p class="muted">Lade …</p>`;
   const nowIso = new Date().toISOString();
   const [parts, dels, resp] = await Promise.all([
-    sb.from("esm_participants").select("id, code, label, active, last_seen, cohort_id, esm_push_subscriptions(id)").eq("study_id", S.study.id).then(must),
+    sb.from("esm_participants").select("id, code, label, active, last_seen, self_enrolled, cohort_id, esm_push_subscriptions(id)").eq("study_id", S.study.id).then(must),
     sb.from("esm_deliveries").select("participant_id, completed_at, due_at, esm_participants!inner(study_id)").eq("esm_participants.study_id", S.study.id).lte("due_at", nowIso).then(must),
     sb.from("esm_responses").select("submission_id, audio_seconds, created_at, participant_id, esm_participants!inner(study_id)").eq("esm_participants.study_id", S.study.id).then(must),
   ]);
@@ -411,17 +411,17 @@ async function overview() {
     const mine = dels.filter((d) => d.participant_id === p.id);
     const c = mine.filter((d) => d.completed_at).length;
     return { ...p, due: mine.length, done: c, rate: mine.length ? c / mine.length : null, entries: new Set(resp.filter((r) => r.participant_id === p.id).map((r) => r.submission_id)).size };
-  }).sort((a, b) => (a.rate ?? 2) - (b.rate ?? 2));
+  }).sort((a, b) => (!!(b.last_seen || b.self_enrolled) - !!(a.last_seen || a.self_enrolled)) || (a.rate ?? 2) - (b.rate ?? 2));
   M().innerHTML = head(S.study.title, "Studien<em>übersicht</em>") + `
     <div class="grid g4">
-      <div class="card kpi"><span>Teilnehmende aktiv</span><b>${parts.filter((p) => p.active).length}</b></div>
+      <div class="card kpi"><span>Teilnehmende aktiv</span><b>${parts.filter((p) => p.active && (p.last_seen || p.self_enrolled)).length}</b><span>${parts.filter((p) => p.active && !(p.last_seen || p.self_enrolled)).length} Codes noch frei</span></div>
       <div class="card kpi"><span>Compliance</span><b>${dels.length ? Math.round(done / dels.length * 100) + " %" : "–"}</b><span>${done} / ${dels.length} fällige</span></div>
       <div class="card kpi"><span>Einträge</span><b>${subs}</b></div>
       <div class="card kpi"><span>Audio gesamt</span><b>${audioMin} min</b></div>
     </div>
     <h3 style="margin:30px 0 12px">Compliance je <em>Teilnehmer:in</em></h3>
     <div class="tbl"><table><thead><tr><th>Code</th><th>Status</th><th>Beantwortet</th><th>Quote</th><th>Einträge</th><th>Push</th><th>Zuletzt aktiv</th></tr></thead><tbody>
-    ${per.map((p) => `<tr><td class="mono">${esc(p.code)}</td><td>${p.active ? '<span class="pill ok">aktiv</span>' : '<span class="pill err">inaktiv</span>'}</td><td>${p.done} / ${p.due}</td>
+    ${per.map((p) => `<tr><td class="mono">${esc(p.code)}</td><td>${!p.active ? '<span class="pill err">inaktiv</span>' : (p.last_seen || p.self_enrolled) ? '<span class="pill ok">aktiv</span>' : '<span class="pill">Code frei</span>'}</td><td>${p.done} / ${p.due}</td>
       <td><div class="row"><div class="bar"><i style="width:${Math.round((p.rate ?? 0) * 100)}%"></i></div><span class="mono small">${p.rate == null ? "–" : Math.round(p.rate * 100) + "%"}</span></div></td>
       <td>${p.entries}</td><td>${p.esm_push_subscriptions.length ? '<span class="pill ok">an</span>' : '<span class="pill">aus</span>'}</td><td>${dt(p.last_seen)}</td></tr>`).join("") || `<tr><td colspan="7" class="muted">Noch keine Teilnehmenden.</td></tr>`}
     </tbody></table></div>`;
@@ -525,20 +525,24 @@ function daysEditor(box, initial) {
 const ANCHORS = { course_day: "An jedem Kurstag", course_end: "Nach Kursende (Tage nach dem letzten Kurstag)", start: "Ab Studienstart (Tage ab Start)", fixed: "Festes Datum" };
 
 // ---------- Kohorten (Kurse) ----------
+const PRECODES = 20;
 async function cohorts() {
   const scheds = must(await sb.from("esm_schedules").select("*").eq("study_id", S.study.id).order("created_at"));
   const ovs = scheds.length ? must(await sb.from("esm_schedule_overrides").select("*").in("schedule_id", scheds.map((x) => x.id))) : [];
   const prT = Object.fromEntries(S.prompts.map((p) => [p.id, p.title]));
-  const members = must(await sb.from("esm_participants").select("cohort_id").eq("study_id", S.study.id));
+  const members = must(await sb.from("esm_participants").select("id, code, active, cohort_id, last_seen, self_enrolled").eq("study_id", S.study.id).order("code"));
   const nIn = (c) => members.filter((m) => m.cohort_id === c.id).length;
+  const isUsed = (m) => !!m.last_seen || m.self_enrolled;
+  const freeOf = (c) => members.filter((m) => m.cohort_id === c.id && m.active && !isUsed(m));
+  const usedOf = (c) => members.filter((m) => m.cohort_id === c.id && isUsed(m)).length;
   const joinUrl = (c) => appUrl() + "?k=" + c.join_token;
   const stdTime = (x) => x.time_to ? `${x.time_from.slice(0, 5)}–${x.time_to.slice(0, 5)}` : x.time_from.slice(0, 5);
   const whenTxt = (x) => x.anchor === "fixed" ? d8(x.fire_date) : x.anchor === "course_day" ? "jeder Kurstag" : x.anchor === "course_end" ? `${x.day_offset} Tage nach Kursende` : `Tag ${x.day_offset} ab Start`;
   M().innerHTML = head(S.study.title, "Kurse & <em>Kohorten</em>", `<button class="btn primary" id="add">Kohorte anlegen</button>`) + `
     <p class="small muted">Versetzter Studieneinstieg: Jeder Kurs ist eine Kohorte mit eigenen Kurstagen, eigenem QR-Code zur Selbstanmeldung und – wenn nötig – eigenen Triggerzeiten. Der Zeitplan gilt für alle Kohorten; pro Kurs kannst du die Uhrzeiten einzelner Einträge abweichend einstellen, zum Beispiel wenn ein Kurs früher endet.</p>
     <div class="tbl"><table><thead><tr><th>Name</th><th>Kurstage</th><th>Kursende</th><th>Studienstart</th><th>Triggerzeiten</th><th>Teilnehmende</th><th>Selbstanmeldung</th><th></th></tr></thead><tbody>
-    ${S.cohorts.map((c) => { const cd = c.course_days || []; return `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${cd.length ? cd.map((d) => d8(d)).join(" · ") : '<span class="muted">–</span>'}</td><td>${cd.length ? d8(cd[cd.length - 1]) : "–"}</td><td>${d8(c.start_date)}</td><td>${(() => { const n = ovs.filter((o) => o.cohort_id === c.id).length; return n ? `<span class="pill orange">${n} eigene</span>` : '<span class="muted">Standard</span>'; })()}</td><td>${nIn(c)}</td><td>${c.join_open ? (nIn(c) >= c.join_max ? '<span class="pill err">voll</span>' : '<span class="pill ok">offen</span>') : '<span class="pill">geschlossen</span>'}</td>
-      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="qr">QR-Code</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">Noch keine Kohorten.</td></tr>`}
+    ${S.cohorts.map((c) => { const cd = c.course_days || []; return `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${cd.length ? cd.map((d) => d8(d)).join(" · ") : '<span class="muted">–</span>'}</td><td>${cd.length ? d8(cd[cd.length - 1]) : "–"}</td><td>${d8(c.start_date)}</td><td>${(() => { const n = ovs.filter((o) => o.cohort_id === c.id).length; return n ? `<span class="pill orange">${n} eigene</span>` : '<span class="muted">Standard</span>'; })()}</td><td style="white-space:nowrap">${usedOf(c)} dabei<br><span class="muted small">${freeOf(c).length} Codes frei</span></td><td>${c.join_open ? (nIn(c) >= c.join_max ? '<span class="pill err">voll</span>' : '<span class="pill ok">offen</span>') : '<span class="pill">geschlossen</span>'}</td>
+      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="codes">Codes</button><button class="btn ghost small" data-a="qr">QR-Code</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">Noch keine Kohorten.</td></tr>`}
     </tbody></table></div>`;
   const edit = (c) => { let getDays; dialog({
     eyebrow: "Kohorte", title: c ? "Kohorte bearbeiten" : "Neue Kohorte",
@@ -565,7 +569,11 @@ async function cohorts() {
       if (c) {
         must(await sb.from("esm_cohorts").update(row).eq("id", c.id));
         changed = row.start_date !== c.start_date || JSON.stringify(days) !== JSON.stringify(c.course_days || []);
-      } else id = must(await sb.from("esm_cohorts").insert(row).select().single()).id;
+      } else {
+        id = must(await sb.from("esm_cohorts").insert(row).select().single()).id;
+        // Für jede neue Kohorte liegen sofort 20 persönliche Codes mit QR-Code bereit
+        must(await sb.from("esm_participants").insert(Array.from({ length: PRECODES }, () => ({ study_id: S.study.id, cohort_id: id }))));
+      }
       // Eigene Triggerzeiten speichern bzw. entfernen
       for (const o of want) {
         const old = ovs.find((v) => v.schedule_id === o.schedule_id && v.cohort_id === id);
@@ -606,7 +614,26 @@ async function cohorts() {
       onOk: async (b) => { must(await sb.from("esm_cohorts").update({ join_open: b.querySelector("#jo").checked, join_max: Math.min(500, Math.max(1, +val(b, "#jm") || 60)) }).eq("id", c.id)); await loadStudyMeta(); cohorts(); } });
   };
   document.getElementById("add").onclick = () => edit(null);
-  M().querySelectorAll("tr[data-id] button").forEach((b) => b.onclick = () => { const c = S.cohorts.find((x) => x.id === b.closest("tr").dataset.id); b.dataset.a === "qr" ? qrDlg(c) : edit(c); });
+  M().querySelectorAll("tr[data-id] button").forEach((b) => b.onclick = () => { const c = S.cohorts.find((x) => x.id === b.closest("tr").dataset.id); b.dataset.a === "qr" ? qrDlg(c) : b.dataset.a === "codes" ? codesDlg(c) : edit(c); });
+  // Persönliche Codes einer Kohorte: QR-Blätter drucken, bei Bedarf nachproduzieren
+  function codesDlg(c) {
+    const free = freeOf(c);
+    dialog({ eyebrow: c.name, title: "Persönliche Codes", ok: "Schließen",
+      html: `<p class="muted">Jeder Code hat ein eigenes Blatt mit QR-Code. Wer ihn scannt, ist sofort mit diesem Code angemeldet und der Kohorte zugeordnet. Bitte die Blätter ungeordnet austeilen und nicht festhalten, wer welchen Code bekommt.</p>
+        <div class="grid g3" style="margin-bottom:16px"><div class="card kpi"><span>Vorbereitet</span><b>${nIn(c)}</b></div><div class="card kpi"><span>Verwendet</span><b>${usedOf(c)}</b></div><div class="card kpi"><span>Noch frei</span><b>${free.length}</b></div></div>
+        <div class="row" style="margin-bottom:18px"><button type="button" class="btn primary" id="cPrint" ${free.length ? "" : "disabled"}>QR-Blätter der ${free.length} freien Codes drucken</button></div>
+        <div class="row" style="align-items:flex-end"><label class="field" style="max-width:200px"><span>Weitere Codes</span><input id="cN" type="number" min="1" max="200" value="${PRECODES}"></label><button type="button" class="btn ghost" id="cMore">Nachproduzieren</button></div>
+        <p class="small muted" style="margin-top:12px">Freie Codes erhalten keine Abfragen und zählen nicht zur Compliance, solange sie niemand verwendet. Sie zählen aber zur Höchstzahl der Selbstanmeldung über den Kohorten-QR-Code.</p>`,
+      onOpen: (b) => {
+        b.querySelector("#cPrint").onclick = () => printInvites(free);
+        b.querySelector("#cMore").onclick = async (ev) => {
+          const n = Math.min(200, Math.max(1, +b.querySelector("#cN").value || 0)); ev.target.disabled = true;
+          must(await sb.from("esm_participants").insert(Array.from({ length: n }, () => ({ study_id: S.study.id, cohort_id: c.id }))));
+          document.getElementById("dlg").close(); toast(`${n} weitere Codes erzeugt`); await cohorts();
+          const again = M().querySelector(`tr[data-id="${c.id}"] button[data-a=codes]`); if (again) again.click();
+        };
+      }, onOk: () => {} });
+  }
 }
 
 // ---------- 04 Abfragen ----------
@@ -1277,8 +1304,8 @@ function wizard() {
       ${wzIn("sched.ex", "Beantwortbar für (Stunden)", 'type="number" min="1"')}${wzIn("sched.rm", "Erinnerung nach (Minuten, leer = keine)", 'type="number" min="5"')}</div>
     <div class="notice small" id="schedSum"></div>
     ${s.mode === "course" ? `<p class="small muted" style="margin-top:10px">Den zweiten Trigger am Kurstag, die Post-Kurs-Phase und die Follow-ups legst du danach in einem Schritt an: „Zeitplan“ → „Kursbegleitendes Schema …“.</p>` : ""}`}`; }
-  if (i === 5) body = `<p class="muted">Die Teilnahme ist anonym: Jede Person bekommt einen zufälligen 8-stelligen Code, der mit keiner Person verknüpft ist. Am einfachsten melden sich Teilnehmende selbst über den QR-Code ihres Kurses an („Kurse & Kohorten“ → „QR-Code“) – dann brauchst du hier keine Codes. Alternativ erzeugst du Codes vorab und gibst die Einladungsblätter ungeordnet aus.</p>
-    <div class="row">${wzIn("n", "Anzahl vorab erzeugter Codes (0 = Selbstanmeldung per QR-Code)", 'type="number" min="0" max="200"', "max-width:420px")}
+  if (i === 5) body = `<p class="muted">Die Teilnahme ist anonym: Jede Person bekommt einen zufälligen 8-stelligen Code, der mit keiner Person verknüpft ist. Für jede Kohorte werden automatisch 20 persönliche Codes mit eigenem QR-Blatt vorbereitet („Kurse & Kohorten“ → „Codes“); weitere kannst du dort jederzeit nachproduzieren. Zusätzlich können sich Teilnehmende über den QR-Code ihres Kurses selbst anmelden. Die Blätter bitte ungeordnet austeilen.</p>
+    <div class="row">${wzIn("n", "Nur ohne Kohorte: Anzahl vorab erzeugter Codes", 'type="number" min="0" max="200"', "max-width:420px")}
       ${cohortsNamed.length > 1 ? `<label class="field"><span>Kohorte</span><select data-b="cohortIdx" data-num="1">${cohortsNamed.map((c, k) => `<option value="${k}" ${+w.cohortIdx === k ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>` : ""}</div>`;
   if (i === 6) { const s = w.sched, qn = w.prompt.questions.length;
     const line = (k, t, v) => `<tr><td class="mono small muted" style="width:32px">${String(k + 1).padStart(2, "0")}</td><td style="width:210px"><b>${t}</b></td><td>${v}</td><td style="text-align:right"><button type="button" class="btn ghost small" data-go="${k}">Ändern</button></td></tr>`;
@@ -1288,7 +1315,7 @@ function wizard() {
       ${line(2, "Kohorten", cohortsNamed.length ? cohortsNamed.map((c) => `${esc(c.name)} (${(c.days || []).length ? (c.days.length === 1 ? "1 Kurstag" : c.days.length + " Kurstage") + ", ab " + d8(c.days[0]) : "Start " + d8(c.start)})`).join(", ") : "keine")}
       ${line(3, "Abfrage", `${esc(w.prompt.title)} · ${qn} ${qn === 1 ? "Frage" : "Fragen"} (${w.prompt.questions.map((q) => QTYPES[q.type]).join(", ")})${w.prompt.self ? " · selbst startbar" : ""}`)}
       ${line(4, "Zeitplan", s.none ? "keiner" : wzSchedText())}
-      ${line(5, "Teilnehmende", +w.n > 0 ? `${+w.n} Codes vorab` : "Selbstanmeldung per QR-Code")}
+      ${line(5, "Teilnehmende", "Je Kohorte 20 persönliche Codes mit QR-Blatt, dazu Selbstanmeldung per QR-Code")}
     </tbody></table></div>`; }
   M().innerHTML = `<div class="head"><div><div class="eyebrow">Neue Studie · Schritt ${i + 1} von ${WZ_STEPS.length}</div><h1>${["Wie heißt deine <em>Studie</em>?", "Information & <em>Einwilligung</em>", "Wer nimmt <em>wann</em> teil?", "Was möchtest du <em>fragen</em>?", "Wann kommt die <em>Abfrage</em>?", "Zugänge für <em>Teilnehmende</em>", "Alles <em>bereit</em>?"][i]}</h1></div>
       <div class="row"><button class="btn ghost small" id="wzDiscard">Entwurf verwerfen</button></div></div>
@@ -1354,7 +1381,8 @@ async function wzCreate(partial = false) {
     const s = w.sched;
     if (prompt && !s.none && okStep(4)) chk(await sb.from("esm_schedules").insert({ study_id: study.id, prompt_id: prompt.id, label: w.prompt.title.trim(), anchor: s.mode === "abs" ? "fixed" : s.mode === "course" ? "course_day" : "start", fire_date: s.mode === "abs" ? s.date : null, day_offset: s.mode === "rel" ? +s.off || 0 : 0,
       time_from: s.tf || "18:00", time_to: s.tt || null, repeat_count: s.mode === "course" ? 1 : Math.max(1, +s.rc || 1), repeat_every: s.mode === "course" ? 1 : Math.max(1, +s.re || 1), expires_minutes: Math.max(1, +s.ex || 24) * 60, reminder_minutes: s.rm ? +s.rm : null }));
-    const n = Math.min(200, Math.max(0, +w.n || 0));
+    if (cohorts.length) chk(await sb.from("esm_participants").insert(cohorts.flatMap((c) => Array.from({ length: PRECODES }, () => ({ study_id: study.id, cohort_id: c.id })))));
+    const n = cohorts.length ? 0 : Math.min(200, Math.max(0, +w.n || 0));
     if (n && !partial) { const c = cohorts.find((x) => x.name === named[+w.cohortIdx || 0]?.name.trim()) || cohorts[0];
       chk(await sb.from("esm_participants").insert(Array.from({ length: n }, (_, k) => ({ study_id: study.id, cohort_id: c?.id || null })))); }
     await sb.rpc("esm_generate_deliveries");

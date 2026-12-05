@@ -166,13 +166,13 @@ const head = (title) => `<div class="eyebrow">${esc(S.study.title)} · ${S.study
 async function stats() {
   const nowIso = new Date().toISOString(), id = S.study.id;
   const [parts, dels, resp, cons] = await Promise.all([
-    sb.from("esm_participants").select("id, code, active, last_seen, cohort_id, withdrawn_at, esm_push_subscriptions(id)").eq("study_id", id).order("code").then(must),
+    sb.from("esm_participants").select("id, code, active, last_seen, self_enrolled, cohort_id, withdrawn_at, esm_push_subscriptions(id)").eq("study_id", id).order("code").then(must),
     sb.from("esm_deliveries").select("participant_id, completed_at, due_at, expires_at, esm_participants!inner(study_id)").eq("esm_participants.study_id", id).lte("due_at", nowIso).then(must),
     sb.from("esm_responses").select("submission_id, audio_seconds, created_at, participant_id, esm_participants!inner(study_id)").eq("esm_participants.study_id", id).then(must),
     sb.from("esm_consents").select("participant_id, version").eq("study_id", id).then(must)]);
   const ok = new Set(cons.filter((c) => c.version === S.study.consent_version).map((c) => c.participant_id));
   const per = parts.map((p) => { const mine = dels.filter((d) => d.participant_id === p.id), c = mine.filter((d) => d.completed_at).length;
-    return { ...p, due: mine.length, done: c, rate: mine.length ? c / mine.length : null, consent: !S.study.consent_required || ok.has(p.id),
+    return { ...p, used: !!(p.last_seen || p.self_enrolled), due: mine.length, done: c, rate: mine.length ? c / mine.length : null, consent: !S.study.consent_required || ok.has(p.id),
       entries: new Set(resp.filter((r) => r.participant_id === p.id).map((r) => r.submission_id)).size }; });
   return { parts, dels, resp, per, nowIso };
 }
@@ -186,7 +186,7 @@ async function overview() {
   const day = new Date(Date.now() - 864e5).toISOString(), recent = new Set(resp.filter((r) => r.created_at > day).map((r) => r.submission_id)).size;
   const low = per.filter((p) => p.active && p.due >= 2 && p.rate < 0.5).sort((a, b) => a.rate - b.rate);
   M().innerHTML = head("Über<em>sicht</em>") + `<div class="kpis">
-      <div class="card kpi"><span>Teilnehmende aktiv</span><b>${parts.filter((p) => p.active).length}</b><small>von ${parts.length}</small></div>
+      <div class="card kpi"><span>Teilnehmende aktiv</span><b>${per.filter((p) => p.active && p.used).length}</b><small>${per.filter((p) => p.active && !p.used).length} Codes noch frei</small></div>
       <div class="card kpi"><span>Compliance</span><b>${dels.length ? Math.round(done / dels.length * 100) + " %" : "–"}</b><small>${done} von ${dels.length} fälligen</small></div>
       <div class="card kpi"><span>Einträge</span><b>${subs}</b><small>${recent} in den letzten 24 h</small></div>
       <div class="card kpi"><span>Gerade offen</span><b>${open}</b><small>Abfragen im Antwortfenster</small></div>
@@ -201,7 +201,7 @@ async function participants() {
   M().innerHTML = head("Teil<em>nehmende</em>") + `<p class="muted">Lade …</p>`;
   const { per } = await stats();
   if (S.tab !== "participants") return;
-  M().innerHTML = head("Teil<em>nehmende</em>") + `<p class="muted small">${per.length} Codes. Namen werden nicht erfasst.</p>` + (per.map((p) => `<div class="card item">
+  M().innerHTML = head("Teil<em>nehmende</em>") + `<p class="muted small">${per.filter((p) => p.used).length} Teilnehmende, ${per.filter((p) => p.active && !p.used).length} vorbereitete Codes noch frei. Namen werden nicht erfasst.</p>` + (per.filter((p) => p.used || !p.active).map((p) => `<div class="card item">
       <div class="row"><span class="code">${esc(p.code)}</span><span style="flex:1"></span><span class="pill ${p.active ? "ok" : "err"}">${p.active ? "aktiv" : p.withdrawn_at ? "beendet" : "inaktiv"}</span></div>
       <div class="meta">${esc(S.cohorts[p.cohort_id] || "ohne Kohorte")}</div>
       <div class="bar"><i style="width:${Math.round((p.rate ?? 0) * 100)}%"></i></div>
