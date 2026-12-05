@@ -1602,23 +1602,26 @@ async function chartsTab() {
   }
   const draw = () => {
     const base = buildCharts(S.chartData, S.chartCohort || null);
-    const charts = [...base, ...demoCharts(S.chartData, S.chartCohort || null, base[0].foot)].map((c) => ({ ...c, svg: chartSvg(c) }));
-    M().innerHTML = head(S.study.title, "Gra<em>fiken</em>", `<label class="field" style="margin:0;min-width:200px"><span>Kohorte</span><select id="chCoh"><option value="">alle Kohorten</option>${S.cohorts.map((c) => `<option value="${c.id}" ${S.chartCohort === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label><button class="btn ghost" id="chReload">Aktualisieren</button><button class="btn primary" id="chZip">Alle Grafiken (ZIP)</button>`) + `
+    const grp = S.chartGroup || "all", demoC = demoCharts(S.chartData, S.chartCohort || null, base[0].foot);
+    const charts = [...(grp !== "demo" ? base : []), ...(grp !== "compliance" ? demoC : [])].map((c) => ({ ...c, svg: chartSvg(c) }));
+    M().innerHTML = head(S.study.title, "Gra<em>fiken</em>", `<label class="field" style="margin:0;min-width:180px"><span>Anzeige</span><select id="chGrp">${[["all", "Alle Grafiken"], ["compliance", "Compliance"], ["demo", "Demografie"]].map(([k, l]) => `<option value="${k}" ${grp === k ? "selected" : ""}>${l}</option>`).join("")}</select></label><label class="field" style="margin:0;min-width:200px"><span>Kohorte</span><select id="chCoh"><option value="">alle Kohorten</option>${S.cohorts.map((c) => `<option value="${c.id}" ${S.chartCohort === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label><button class="btn ghost" id="chReload">Aktualisieren</button><button class="btn primary" id="chZip">Alle Grafiken (ZIP)</button>`) + `
       <p class="muted" style="max-width:820px">Grafiken zu Rücklauf und Verlauf der Erhebung, fertig für Bericht und Publikation. Jede Grafik lässt sich als Bild (PNG, doppelte Auflösung) oder als Vektorgrafik (SVG) speichern; das ZIP enthält zusätzlich die Zahlen zu jeder Grafik als CSV. Gezählt werden nur bereits fällige Abfragen. Liegen demografische Angaben vor, folgt je Angabe eine Grafik zur Zusammensetzung der Stichprobe.</p>
-      <div class="chartgrid">${charts.map((c, i) => `<div class="card chart"><div class="chartbox">${c.svg}</div>
+      ${charts.length ? "" : `<div class="notice">Für diese Auswahl gibt es noch keine Grafiken. ${grp === "demo" ? "Demografie-Grafiken erscheinen, sobald Teilnehmende ihre Angaben gespeichert haben." : ""}</div>`}<div class="chartgrid">${charts.map((c, i) => `<div class="card chart"><div class="chartbox">${c.svg}</div>
         <div class="row" style="margin-top:10px"><button class="btn ghost small" data-png="${i}">PNG</button><button class="btn ghost small" data-svg="${i}">SVG</button><button class="btn ghost small" data-csv="${i}">Daten (CSV)</button>
         <details class="small" style="margin-left:auto"><summary>Zahlen anzeigen</summary><div class="tbl" style="margin-top:8px"><table><thead><tr>${c.cols.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${c.rows.map((r) => `<tr>${c.data(r).map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details></div></div>`).join("")}</div>`;
     const name = (c, ext) => `${slug(S.study.title)}_${c.id}_${today()}.${ext}`, rowsOf = (c) => [c.cols, ...c.rows.map(c.data)];
     document.getElementById("chCoh").onchange = (e) => { S.chartCohort = e.target.value || null; draw(); };
+    document.getElementById("chGrp").onchange = (e) => { S.chartGroup = e.target.value; draw(); };
     document.getElementById("chReload").onclick = () => { S.chartData = null; chartsTab(); };
     M().querySelectorAll("[data-png]").forEach((b) => b.onclick = async () => { const c = charts[+b.dataset.png]; try { saveBlob(name(c, "png"), await svgToPng(c.svg)); } catch (e) { toast(e.message); } });
     M().querySelectorAll("[data-svg]").forEach((b) => b.onclick = () => { const c = charts[+b.dataset.svg]; saveBlob(name(c, "svg"), new Blob([c.svg], { type: "image/svg+xml;charset=utf-8" })); });
     M().querySelectorAll("[data-csv]").forEach((b) => b.onclick = () => { const c = charts[+b.dataset.csv]; download(name(c, "csv"), csv(rowsOf(c))); });
     document.getElementById("chZip").onclick = async () => {
+      if (!charts.length) return toast("Keine Grafiken in dieser Auswahl");
       const z = new JSZip(); toast("ZIP wird erstellt …");
       for (const c of charts) { z.file("png/" + name(c, "png"), await svgToPng(c.svg)); z.file("svg/" + name(c, "svg"), c.svg); z.file("daten/" + name(c, "csv"), "﻿" + csv(rowsOf(c))); }
       z.file("LIESMICH.txt", `Learning Traces – Grafiken\r\nStudie: ${S.study.title}\r\nKohorte: ${S.chartCohort ? S.cohorts.find((c) => c.id === S.chartCohort)?.name : "alle"}\r\nErstellt: ${new Date().toLocaleString("de-AT")}\r\n\r\nCompliance = beantwortete / fällige Abfragen. Gezählt werden nur Abfragen, deren Fälligkeit zum Zeitpunkt der Erstellung erreicht war.\r\nKalenderwochen nach ISO 8601 (Wochenbeginn Montag).\r\nOrdner: png (Bilder), svg (Vektorgrafiken), daten (Zahlen je Grafik als CSV, Trennzeichen Semikolon).\r\n`);
-      saveBlob(`${slug(S.study.title)}_Grafiken_${today()}.zip`, await z.generateAsync({ type: "blob" }));
+      saveBlob(`${slug(S.study.title)}_Grafiken${grp === "demo" ? "-Demografie" : grp === "compliance" ? "-Compliance" : ""}_${today()}.zip`, await z.generateAsync({ type: "blob" }));
     };
   };
   draw();
