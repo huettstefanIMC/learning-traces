@@ -95,6 +95,12 @@
   .bubble { max-width: 80%; padding: 10px 14px; border-radius: 14px; background: var(--bg); border: 1px solid var(--line); align-self: flex-start; overflow-wrap: anywhere; }
   .bubble.me { align-self: flex-end; background: var(--orange-soft); border-color: transparent; } .bubble span { display: block; font-size: 12px; color: var(--muted); margin-top: 4px; }
   @media (max-width: 900px) { .msgwrap { grid-template-columns: 1fr; } }
+  .asrbar { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--ink); color: var(--bg); border-radius: 14px; box-shadow: 0 10px 30px -10px rgba(31,42,48,.5); max-width: min(92vw, 620px); }
+  .asrbar b { display: block; font: 600 14px var(--sans); } .asrbar div span { display: block; font-size: 13px; opacity: .85; } .asrbar .mono { font-size: 13px; opacity: .85; }
+  .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.3); border-top-color: var(--orange); animation: spin .9s linear infinite; flex: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  body.asr-on nav button[data-tab=transcribe]::after { content: ""; width: 12px; height: 12px; margin-left: auto; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--orange-strong); animation: spin .9s linear infinite; }
+  @media print { .asrbar { display: none; } }
   .toast { position: fixed; bottom: 22px; right: 22px; background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: 10px; font-size: 14px; z-index: 99; }
   @media (max-width: 900px) { .shell { grid-template-columns: 1fr; } aside { position: static; height: auto; } .g4, .g3 { grid-template-columns: 1fr 1fr; } main { padding: 20px; } .areabar { padding: 12px 20px; } }
   @media print { aside, .noprint, .areabar { display: none !important; } .shell { display: block; } main { padding: 0; } }
@@ -103,6 +109,7 @@
 <body>
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
+<div id="asrBar" class="asrbar hidden" role="status" aria-live="polite"><span class="spin"></span><div><b>Transkription läuft</b><span id="asrBarText"></span></div><span id="asrBarTime" class="mono"></span></div>
 <dialog id="pv"><div class="pvwrap"><div class="phone"><iframe id="pvFrame" title="Smartphone-Vorschau" allow="microphone"></iframe></div><div><div class="eyebrow">Smartphone-Vorschau</div><h2 style="margin-bottom:6px">So sehen es die <em>Teilnehmenden</em></h2><p class="small muted">Die Vorschau zeigt den gespeicherten Stand der Studie. Du kannst alles antippen und ausfüllen; es wird nichts gesendet oder gespeichert.</p><div class="pvnav" id="pvNav"></div><button class="btn ghost" id="pvClose" type="button" style="margin-top:10px">Schließen</button></div></div></dialog>
 <dialog id="dlg"><form method="dialog" id="dlgForm"><div class="dh"><div class="eyebrow" id="dlgEyebrow"></div><h2 id="dlgTitle"></h2></div><div class="db" id="dlgBody"></div><div class="df"><button class="btn ghost" value="cancel" formnovalidate>Abbrechen</button><button class="btn primary" value="ok" id="dlgOk">Speichern</button></div></form></dialog>
 
@@ -924,9 +931,22 @@ async function audioTo16k(blob) {
     return m;
   } finally { ctx.close(); }
 }
-async function asrTranscribeRow(r, say) {
+// Sichtbare Anzeige, solange eine Transkription läuft (bleibt beim Wechsel des Menüpunkts stehen)
+function asrBar(on, text) {
+  const bar = document.getElementById("asrBar");
+  if (text != null) document.getElementById("asrBarText").textContent = text;
+  if (on && !ASR.t0) {
+    ASR.t0 = Date.now(); bar.classList.remove("hidden"); document.body.classList.add("asr-on");
+    const tick = () => { const s = Math.round((Date.now() - ASR.t0) / 1000); document.getElementById("asrBarTime").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+    tick(); ASR.timer = setInterval(tick, 1000);
+  } else if (!on) { clearInterval(ASR.timer); ASR.t0 = null; bar.classList.add("hidden"); document.body.classList.remove("asr-on"); }
+}
+addEventListener("beforeunload", (e) => { if (ASR.busy) { e.preventDefault(); e.returnValue = ""; } });
+async function asrTranscribeRow(r, say0) {
   if (ASR.busy) throw new Error("Es läuft bereits eine Transkription.");
   ASR.busy = true;
+  const who = (r.esm_participants?.code ? r.esm_participants.code + " · " : "") + (ASR.batch ? `Aufnahme ${ASR.batch.i} von ${ASR.batch.n} · ` : "");
+  const say = (m) => { asrBar(true, who + m); try { say0(m); } catch {} };
   try {
     const pref = asrPrefs();
     say("Lade Audio …");
@@ -940,7 +960,7 @@ async function asrTranscribeRow(r, say) {
     const model = `${ASR_MODELS[pref.model].name}, lokal`;
     must(await sb.from("esm_responses").update({ transcript: text || null, transcript_segments: segments.length ? segments : null, transcript_model: model, transcribed_at: new Date().toISOString(), transcript_checked: false }).eq("id", r.id));
     return { text, segments: segments.length ? segments : null };
-  } finally { ASR.busy = false; }
+  } finally { ASR.busy = false; if (!ASR.batch || ASR.batch.i >= ASR.batch.n || ASR.batch.stop) asrBar(false); }
 }
 async function transcribeTab() {
   M().innerHTML = head(S.study.title, "Trans<em>kription</em>") + `<p class="muted">Lade …</p>`;
@@ -997,11 +1017,13 @@ async function transcribeTab() {
     go.disabled = true; document.getElementById("stop").classList.remove("hidden");
     let ok = 0, fail = 0; const t0 = Date.now();
     for (let i = 0; i < open.length && !stop; i++) {
+      ASR.batch = { i: i + 1, n: open.length, get stop() { return stop; } };
       const r = open[i], headLine = `${i + 1}/${open.length} · ${r.esm_participants.code} · ${r.created_at.slice(0, 10)}`;
       try { const t1 = Date.now(); await asrTranscribeRow(r, (m) => log.textContent = [...lines, `${headLine} · ${m}`].join("\n")); lines.push(`${headLine} · fertig (${Math.round((Date.now() - t1) / 1000)} s für ${Math.round(+r.audio_seconds || 0)} s Audio)`); ok++; }
       catch (e) { console.error(e); lines.push(`${headLine} · FEHLER: ${e.message || e}`); fail++; }
       log.textContent = lines.join("\n");
     }
+    ASR.batch = null; asrBar(false);
     lines.push(`\n${ok} transkribiert, ${fail} Fehler, ${Math.round((Date.now() - t0) / 1000)} s, Rechenweg: ${ASR.device === "webgpu" ? "Grafikkarte" : "Prozessor"}.${stop ? " Gestoppt." : ""}${ASR.warn ? "\nHinweis: " + ASR.warn : ""}`); log.textContent = lines.join("\n");
     document.getElementById("stop").classList.add("hidden");
   };
