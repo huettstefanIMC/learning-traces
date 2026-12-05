@@ -1,6 +1,6 @@
 // Learning Traces – Service Worker (Offline-Hülle + Push)
-const CACHE = "learningtraces-v4";
-const SHELL = ["./", "index.html", "style.css", "config.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
+const CACHE = "learningtraces-v5";
+const SHELL = ["./", "index.html", "style.css", "config.js", "imprint.js", "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png",
   "fonts/newsreader-latin-500-normal.woff2", "fonts/newsreader-latin-400-italic.woff2", "fonts/inter-latin-400-normal.woff2",
   "fonts/inter-latin-600-normal.woff2", "fonts/ibm-plex-mono-latin-500-normal.woff2"];
 

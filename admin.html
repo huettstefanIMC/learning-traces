@@ -25,6 +25,8 @@
   .ng-head { display: flex; align-items: center; gap: 8px; font: 600 13px var(--sans); color: var(--ink); padding: 2px 8px 8px; }
   .ng-head i, .areabar i { width: 10px; height: 10px; border-radius: 3px; background: var(--ac); flex: none; }
   .ng-run .ng-head i, .area-run .areabar i { border-radius: 50%; }
+  .ng-account, .area-account { --ac: #8A7F72; --ac-soft: color-mix(in srgb, #8A7F72 14%, transparent); }
+  .chartgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(460px, 1fr)); gap: 14px; } .chartbox svg { width: 100%; height: auto; display: block; border-radius: 8px; } .card.chart { padding: 14px; } .card.chart details[open] { flex-basis: 100%; margin-left: 0; }
   .ng-new { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0 0 6px; padding: 9px 12px; border-radius: 10px; border: 1px dashed var(--ac); background: var(--ac-soft); color: var(--ink); font: 600 13px var(--sans); cursor: pointer; text-align: left; }
   .ng-new span { width: 18px; height: 18px; border-radius: 50%; background: var(--ac); color: #fff; display: grid; place-items: center; font: 600 13px/1 var(--sans); flex: none; }
   .ng-new.on { border-style: solid; }
@@ -106,7 +108,7 @@
   @media print { aside, .noprint, .areabar { display: none !important; } .shell { display: block; } main { padding: 0; } }
 </style>
 </head>
-<body>
+<body data-imprint-footer="off">
 <div id="app"></div>
 <div id="toast" class="toast hidden"></div>
 <div id="asrBar" class="asrbar hidden" role="status" aria-live="polite"><span class="spin"></span><div><b>Transkription läuft</b><span id="asrBarText"></span></div><span id="asrBarTime" class="mono"></span></div>
@@ -114,6 +116,7 @@
 <dialog id="dlg"><form method="dialog" id="dlgForm"><div class="dh"><div class="eyebrow" id="dlgEyebrow"></div><h2 id="dlgTitle"></h2></div><div class="db" id="dlgBody"></div><div class="df"><button class="btn ghost" value="cancel" formnovalidate>Abbrechen</button><button class="btn primary" value="ok" id="dlgOk">Speichern</button></div></form></dialog>
 
 <script src="config.js"></script>
+<script src="imprint.js" defer></script>
 <script src="vendor/supabase.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/qrcode.js"></script>
@@ -131,7 +134,8 @@ const appUrl = () => localStorage.getItem("ls_app_url") || new URL("index.html",
 let S = { study: null, studies: [], tab: "overview", cohorts: [], prompts: [] };
 const AREAS = [
   { key: "setup", label: "Studie einrichten", hint: "Aufbau: Information, Einwilligung, Abfragen und Zeitplan festlegen", tabs: [["study", "Studie & Einwilligung"], ["cohorts", "Kurse & Kohorten"], ["prompts", "Abfragen"], ["schedule", "Zeitplan"], ["golive", "Go-Live"]] },
-  { key: "run", label: "Studie durchführen", hint: "Abwicklung: Teilnehmende einladen, Rücklauf verfolgen, transkribieren und exportieren", tabs: [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["messages", "Nachrichten"], ["responses", "Antworten"], ["transcribe", "Transkription"], ["export", "Export"]] },
+  { key: "run", label: "Studie durchführen", hint: "Abwicklung: Teilnehmende einladen, Rücklauf verfolgen, transkribieren und exportieren", tabs: [["overview", "Übersicht"], ["participants", "Teilnehmende"], ["messages", "Nachrichten"], ["responses", "Antworten"], ["transcribe", "Transkription"], ["charts", "Grafiken"], ["export", "Export"], ["audit", "Änderungsprotokoll"]] },
+  { key: "account", label: "Projekt & Konto", hint: "Angaben zur Person, Impressum und Handy-App für Forschende", tabs: [["profile", "Mein Profil"], ["imprint", "Impressum"], ["mission", "Mission Control"]] },
 ];
 const areaOf = (tab) => tab === "wizard" ? AREAS[0] : AREAS.find((a) => a.tabs.some(([k]) => k === tab)) || AREAS[1];
 const QTYPES = { audio: "Audio-Antwort", text: "Freitext", scale: "Skala", choice: "Einfachauswahl" };
@@ -329,7 +333,7 @@ function showLogin(msg) {
     <form id="lf"><label class="field"><span>E-Mail</span><input id="em" type="email" required autocomplete="username"></label>
     <label class="field"><span>Passwort</span><input id="pw" type="password" autocomplete="current-password"></label>
     ${msg ? `<div class="notice ${msg.ok ? "ok" : "err"}" style="margin-bottom:14px">${esc(msg.t)}</div>` : ""}
-    <div class="row"><button class="btn primary">Anmelden</button><button class="btn ghost" type="button" id="ml">Login-Link per Mail</button></div></form></div>`;
+    <div class="row"><button class="btn primary">Anmelden</button><button class="btn ghost" type="button" id="ml">Login-Link per Mail</button></div></form><p class="small" style="margin-top:22px"><a href="#" data-imprint class="muted">Impressum</a></p></div>`;
   document.getElementById("lf").onsubmit = async (e) => {
     e.preventDefault();
     const { error } = await sb.auth.signInWithPassword({ email: val(document, "#em"), password: document.getElementById("pw").value });
@@ -371,7 +375,7 @@ function render() {
         <div class="ng-head"><i></i>${a.label}</div>
         ${a.key === "setup" ? `<button class="ng-new ${S.tab === "wizard" ? "on" : ""}" id="wzNew"><span>+</span>${localStorage.getItem("ls_wizard") ? "Neue Studie (Entwurf fortsetzen)" : "Neue Studie anlegen"}</button>` : ""}
         <nav>${a.tabs.map(([k, l], i) => `<button data-tab="${k}" class="${S.tab === k ? "on" : ""}" ${S.study ? "" : "disabled"}><span class="n">${String(i + 1).padStart(2, "0")}</span>${l}${k === "messages" && S.unread ? `<span class="pill orange" style="margin-left:auto">${S.unread} neu</span>` : ""}${k === "golive" && S.study ? `<span class="pill ${S.study.active ? "ok" : "orange"}" style="margin-left:auto">${S.study.active ? "live" : "Entwurf"}</span>` : ""}</button>`).join("")}</nav></div>`).join("")}
-      <div style="margin-top:auto" class="small muted">${esc(S.user.email)}<br><a href="#" id="logout">Abmelden</a></div>
+      <div style="margin-top:auto" class="small muted">${esc(S.user.email)}<br><a href="#" id="logout">Abmelden</a> · <a href="#" data-imprint>Impressum</a></div>
     </aside>
     <div class="content area-${areaOf(S.tab).key}">
       <div class="areabar"><i></i><div><b>${areaOf(S.tab).label}</b><span>${areaOf(S.tab).hint}</span></div>
@@ -390,7 +394,7 @@ function render() {
   if (S.tab === "wizard" && S.wz) return wizard();
   if (S.tab === "wizard") S.tab = "overview";
   if (!S.study) { document.getElementById("main").innerHTML = `<h1>Erste <em>Studie</em> anlegen</h1><p class="muted">Der Assistent führt dich in sieben Schritten von der Studieninformation bis zu den Zugangscodes.</p><button class="btn primary" id="ns">Studie anlegen</button>`; document.getElementById("ns").onclick = () => wzStart(); return; }
-  ({ overview, participants, cohorts, prompts, schedule, responses, transcribe: transcribeTab, exportTab, study: studyTab, golive: goLiveTab, messages: messagesTab })[S.tab === "export" ? "exportTab" : S.tab]();
+  ({ overview, participants, cohorts, prompts, schedule, responses, transcribe: transcribeTab, exportTab, study: studyTab, golive: goLiveTab, messages: messagesTab, charts: chartsTab, audit: auditTab, profile: profileTab, imprint: imprintTab, mission: missionTab })[S.tab === "export" ? "exportTab" : S.tab]();
 }
 const M = () => document.getElementById("main");
 const head = (eyebrow, title, actions = "") => `<div class="head"><div><div class="eyebrow">${esc(eyebrow)}</div><h1>${title}</h1></div><div class="row noprint">${actions}</div></div>`;
@@ -1423,6 +1427,227 @@ async function wzCreate(partial = false) {
 }
 
 boot();
+
+// ---------- Projekt & Konto: Profil, Impressum, Mission Control ----------
+async function profileTab() {
+  const p = must(await sb.from("esm_researchers").select("*").eq("user_id", S.user.id).maybeSingle()) || {};
+  M().innerHTML = head("Projekt & Konto", "Mein <em>Profil</em>") + `
+    <p class="muted" style="max-width:720px">Diese Angaben beschreiben dich als Forschende:n. Sie erscheinen im Änderungsprotokoll, in den exportierten Grafiken und als Vorschlag im Impressum. Teilnehmende sehen sie nur, wenn du sie ins Impressum übernimmst.</p>
+    <form id="pf" class="card" style="max-width:720px">
+      <label class="field"><span>Name (mit Titel)</span><input id="pfName" value="${esc(p.full_name || "")}" placeholder="z. B. Vorname Nachname, MSc"></label>
+      <div class="grid g2"><label class="field"><span>Funktion</span><input id="pfFn" value="${esc(p.function_title || "")}" placeholder="z. B. Doktorand, Studiengangsleitung"></label>
+      <label class="field"><span>Rolle im Projekt</span><input id="pfRole" value="${esc(p.role || "")}" placeholder="z. B. Studienleitung, Datenerhebung und Auswertung"></label></div>
+      <label class="field"><span>Institution</span><input id="pfInst" value="${esc(p.institution || "")}" placeholder="z. B. Universität, Institut"></label>
+      <label class="field"><span>Kontakt-E-Mail</span><input id="pfMail" type="email" value="${esc(p.contact_email || S.user.email || "")}"></label>
+      <div class="row"><button class="btn primary">Profil speichern</button><span class="small muted">Anmeldung: ${esc(S.user.email)}${p.updated_at ? " · zuletzt gespeichert " + dt(p.updated_at) : ""}</span></div>
+    </form>`;
+  document.getElementById("pf").onsubmit = async (e) => {
+    e.preventDefault();
+    must(await sb.from("esm_researchers").update({ full_name: val(document, "#pfName") || null, function_title: val(document, "#pfFn") || null, role: val(document, "#pfRole") || null, institution: val(document, "#pfInst") || null, contact_email: val(document, "#pfMail") || null, updated_at: new Date().toISOString() }).eq("user_id", S.user.id).select());
+    toast("Profil gespeichert"); profileTab();
+  };
+}
+function imprintDraft(p) {
+  const l = (...a) => a.filter(Boolean).join("\n");
+  return l("Medieninhaber und für den Inhalt verantwortlich", p.full_name || "[Name]", [p.function_title, p.role].filter(Boolean).join(", "), p.institution || "[Institution]", "[Anschrift ergänzen]", "E-Mail: " + (p.contact_email || "[E-Mail]"))
+    + "\n\nZweck der Anwendung\nLearning Traces ist eine nicht kommerzielle Web-Anwendung zur wissenschaftlichen Datenerhebung im Rahmen eines Forschungsprojekts. Die Nutzung ist nur mit einem Studienzugang möglich."
+    + "\n\nTechnischer Betrieb\nDie Oberflächen werden unter " + location.host + " ausgeliefert. Die Studiendaten liegen in einer Datenbank in der Europäischen Union (Supabase, Standort Irland)."
+    + "\n\nDatenschutz\nInformationen zur Verarbeitung der Daten stehen in der Studieninformation, die vor der Teilnahme angezeigt wird. Fragen dazu beantwortet die oben genannte Person."
+    + "\n\nHaftung für Links\nFür Inhalte verlinkter fremder Seiten sind ausschließlich deren Betreiber verantwortlich.";
+}
+async function imprintTab() {
+  const [im, p] = await Promise.all([sb.from("esm_imprint").select("*").eq("id", 1).maybeSingle().then(must), sb.from("esm_researchers").select("*").eq("user_id", S.user.id).maybeSingle().then(must)]);
+  M().innerHTML = head("Projekt & Konto", "Im<em>pressum</em>", `<button class="btn ghost" id="imShow">Ansicht prüfen</button>`) + `
+    <p class="muted" style="max-width:760px">Das Impressum gilt für alle Studien dieser Installation. Es ist über den Link „Impressum“ in der App für Teilnehmende, im Forschungsbereich und in LT Mission Control erreichbar, auch ohne Anmeldung.</p>
+    <div class="card" style="max-width:760px">
+      <label class="field"><span>Text des Impressums</span><textarea id="imBody" rows="18" placeholder="Noch kein Impressum hinterlegt.">${esc(im?.body || "")}</textarea></label>
+      <div class="row"><button class="btn primary" id="imSave">Impressum speichern</button><button class="btn ghost" id="imGen">Entwurf aus meinem Profil erzeugen</button><span class="small muted">${im?.body ? "Stand " + dt(im.updated_at) : "noch nicht veröffentlicht"}</span></div>
+      <div class="notice small" style="margin-top:14px">Der Entwurf ist ein Vorschlag und keine Rechtsberatung. Welche Angaben verpflichtend sind (in Österreich etwa nach § 25 Mediengesetz und § 5 E-Commerce-Gesetz), kläre bitte mit der Rechts- oder Datenschutzstelle deiner Hochschule. E-Mail-Adressen und Links werden in der Ansicht automatisch anklickbar.</div>
+    </div>`;
+  document.getElementById("imGen").onclick = () => { const b = document.getElementById("imBody"); if (b.value.trim() && !confirm("Den vorhandenen Text durch den Entwurf ersetzen?")) return; b.value = imprintDraft(p || {}); toast("Entwurf eingesetzt – bitte prüfen und speichern"); };
+  document.getElementById("imSave").onclick = async () => { must(await sb.from("esm_imprint").upsert({ id: 1, body: document.getElementById("imBody").value.trim(), updated_at: new Date().toISOString() }).select()); toast("Impressum gespeichert"); imprintTab(); };
+  document.getElementById("imShow").onclick = (e) => window.ltImprint(e);
+}
+function missionTab() {
+  const url = new URL("mission.html", location.href).href.split("#")[0].split("?")[0];
+  const q = qrcode(0, "M"); q.addData(url); q.make();
+  M().innerHTML = head("Projekt & Konto", "LT Mission <em>Control</em>") + `
+    <p class="muted" style="max-width:760px">Mission Control ist die Handy-App für Forschende: Übersicht, Teilnehmende, Nachrichten und Antworten für unterwegs. Sie wird über diesen Link installiert und verlangt die Anmeldung mit deinem Forschungskonto.</p>
+    <div class="grid g2" style="max-width:860px;align-items:start">
+      <div class="card" style="text-align:center"><div style="width:230px;margin:0 auto 12px">${q.createSvgTag({ cellSize: 4, margin: 8, scalable: true })}</div><p class="small muted" style="margin:0">Mit der Handy-Kamera scannen</p></div>
+      <div class="card"><label class="field"><span>Installationslink</span><input id="mcUrl" readonly value="${esc(url)}"></label>
+        <div class="row" style="margin-bottom:18px"><button class="btn primary" id="mcCopy">Link kopieren</button><a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Öffnen</a><a class="btn ghost" href="mailto:${encodeURIComponent(S.user.email)}?subject=${encodeURIComponent("LT Mission Control installieren")}&body=${encodeURIComponent(url)}">Per Mail an mich</a></div>
+        <h3 style="font-size:17px;margin:0 0 6px">So installierst du die App</h3>
+        <ol class="small" style="margin:0;padding-left:20px;line-height:1.7"><li><b>iPhone:</b> Link in Safari öffnen, „Teilen“ antippen, dann „Zum Home-Bildschirm“.</li><li><b>Android:</b> Link in Chrome öffnen, Menü (drei Punkte), dann „App installieren“ oder „Zum Startbildschirm hinzufügen“.</li><li>App über das neue Symbol öffnen, anmelden und auf der Übersicht die Benachrichtigungen einschalten.</li></ol>
+        <p class="small muted" style="margin:12px 0 0">Den Link nur an Personen mit Forschungskonto weitergeben. Ohne Anmeldung zeigt die App keine Daten.</p></div>
+    </div>`;
+  document.getElementById("mcCopy").onclick = async () => { try { await navigator.clipboard.writeText(url); toast("Link kopiert"); } catch { document.getElementById("mcUrl").select(); toast("Bitte mit Strg+C kopieren"); } };
+}
+
+// ---------- Grafiken: Compliance und Trends ----------
+async function allRows(make) { const out = []; for (let from = 0; ; from += 1000) { const d = must(await make().range(from, from + 999)); out.push(...d); if (d.length < 1000) return out; } }
+const CH = { ink: "#1F2A30", muted: "#5C6771", grid: "#E6E2DA", mark: "#DC7A2E", soft: "#F7D9BF", W: 760, H: 380, font: "Arial, Helvetica, sans-serif" };
+const nf = (v, d = 0) => v == null ? "–" : v.toLocaleString("de-AT", { minimumFractionDigits: d, maximumFractionDigits: d });
+function niceTicks(v) { if (!(v > 0)) return { max: 1, n: 1 }; const p = Math.pow(10, Math.floor(Math.log10(v))); let st = p; for (const m of [0.2, 0.5, 1, 2, 5, 10]) { st = m * p; if (v / st <= 5) break; } if (st < 1) st = 1; const n = Math.max(1, Math.ceil(v / st - 1e-9)); return { max: st * n, n }; }
+function niceMax(v) { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const m = v / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p; }
+function chartFrame(c, inner, h = CH.H) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${CH.W} ${h}" width="${CH.W}" height="${h}" font-family="${CH.font}" role="img" aria-label="${esc(c.title)}"><rect width="${CH.W}" height="${h}" fill="#FFFFFF"/>
+    <text x="28" y="34" font-size="18" font-weight="700" fill="${CH.ink}">${esc(c.title)}</text><text x="28" y="54" font-size="12.5" fill="${CH.muted}">${esc(c.sub)}</text>${inner}
+    <text x="28" y="${h - 12}" font-size="10.5" fill="${CH.muted}">${esc(c.foot)}</text></svg>`;
+}
+function chartEmpty(c) { return chartFrame(c, `<text x="${CH.W / 2}" y="${CH.H / 2}" text-anchor="middle" font-size="14" fill="${CH.muted}">Noch keine Daten für diese Grafik</text>`); }
+// Zeitreihe: Linie (type "line") oder Säulen (type "bar"); eine Messgröße, eine Achse
+function chartSeries(c) {
+  const pts = c.rows.filter((r) => r.v != null); if (!pts.length) return chartEmpty(c);
+  const L = 62, R = 28, T = 78, B = 64, w = CH.W - L - R, h = CH.H - T - B, n = c.rows.length;
+  const tk = c.max ? { max: c.max, n: 4 } : niceTicks(Math.max(...pts.map((r) => r.v))), max = tk.max, y = (v) => T + h - (v / max) * h, step = w / n, x = (i) => L + step * (i + 0.5);
+  let g = "";
+  for (let i = 0; i <= tk.n; i++) { const v = max * i / tk.n; g += `<line x1="${L}" x2="${L + w}" y1="${y(v)}" y2="${y(v)}" stroke="${CH.grid}" stroke-width="1"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="${CH.muted}">${nf(v, 0)}${c.unit === "%" ? " %" : ""}</text>`; }
+  const every = Math.ceil(n / 12);
+  c.rows.forEach((r, i) => { if (i % every === 0) g += `<text x="${x(i)}" y="${T + h + 18}" text-anchor="middle" font-size="11" fill="${CH.muted}">${esc(r.label)}</text>${r.label2 ? `<text x="${x(i)}" y="${T + h + 32}" text-anchor="middle" font-size="10" fill="${CH.muted}">${esc(r.label2)}</text>` : ""}`; });
+  g += `<text x="${L}" y="${T - 10}" font-size="11" fill="${CH.muted}">${esc(c.ylabel)}</text>`;
+  const lab = (r, i) => n <= 10 || i === n - 1;
+  if (c.type === "bar") {
+    const bw = Math.min(46, step - 2);
+    c.rows.forEach((r, i) => { if (r.v == null) return; const yy = y(r.v), bh = T + h - yy, rr = Math.min(4, bh, bw / 2);
+      g += `<path d="M${x(i) - bw / 2} ${T + h}V${yy + rr}q0 ${-rr} ${rr} ${-rr}h${bw - 2 * rr}q${rr} 0 ${rr} ${rr}V${T + h}z" fill="${CH.mark}"><title>${esc(r.tip)}</title></path>`;
+      if (lab(r, i)) g += `<text x="${x(i)}" y="${yy - 6}" text-anchor="middle" font-size="11" fill="${CH.ink}">${esc(r.show)}</text>`; });
+  } else {
+    let d = "", pen = false;
+    c.rows.forEach((r, i) => { if (r.v == null) { pen = false; return; } d += (pen ? "L" : "M") + x(i) + " " + y(r.v); pen = true; });
+    g += `<path d="${d}" fill="none" stroke="${CH.mark}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    c.rows.forEach((r, i) => { if (r.v == null) return; g += `<circle cx="${x(i)}" cy="${y(r.v)}" r="4.5" fill="${CH.mark}" stroke="#FFFFFF" stroke-width="2"><title>${esc(r.tip)}</title></circle>`;
+      if (lab(r, i)) g += `<text x="${x(i)}" y="${y(r.v) - 11}" text-anchor="middle" font-size="11" fill="${CH.ink}">${esc(r.show)}</text>`; });
+  }
+  g += `<line x1="${L}" x2="${L + w}" y1="${T + h}" y2="${T + h}" stroke="${CH.muted}" stroke-width="1"/>`;
+  return chartFrame(c, g);
+}
+// Kategorien: waagrechte Balken mit Wert am Balkenende
+function chartBars(c) {
+  const rows = c.rows.filter((r) => r.v != null); if (!rows.length) return chartEmpty(c);
+  const L = 230, R = 96, T = 78, rh = 34, h = T + rows.length * rh + 44, w = CH.W - L - R, max = c.max ?? niceMax(Math.max(...rows.map((r) => r.v)));
+  const cut = (s) => s.length > 30 ? s.slice(0, 29) + "…" : s;
+  let g = "";
+  for (let i = 0; i <= 4; i++) { const xx = L + w * i / 4; g += `<line x1="${xx}" x2="${xx}" y1="${T - 4}" y2="${T + rows.length * rh}" stroke="${CH.grid}" stroke-width="1"/><text x="${xx}" y="${T - 10}" text-anchor="middle" font-size="11" fill="${CH.muted}">${nf(max * i / 4, max < 4 ? 1 : 0)}${c.unit === "%" ? " %" : ""}</text>`; }
+  rows.forEach((r, i) => { const yy = T + i * rh + 6, bh = rh - 12, bw = Math.max(0, r.v / max * w), rr = Math.min(4, bw);
+    g += `<text x="${L - 10}" y="${yy + bh / 2 + 4}" text-anchor="end" font-size="12" fill="${CH.ink}">${esc(cut(r.label))}</text>`;
+    if (bw > 0) g += `<path d="M${L} ${yy}h${bw - rr}q${rr} 0 ${rr} ${rr}v${bh - 2 * rr}q0 ${rr} ${-rr} ${rr}H${L}z" fill="${CH.mark}"><title>${esc(r.tip)}</title></path>`;
+    g += `<text x="${L + bw + 8}" y="${yy + bh / 2 + 4}" font-size="12" fill="${CH.ink}">${esc(r.show)}</text>`; });
+  g += `<line x1="${L}" x2="${L}" y1="${T - 4}" y2="${T + rows.length * rh}" stroke="${CH.muted}" stroke-width="1"/>`;
+  return chartFrame(c, g, h);
+}
+const chartSvg = (c) => c.kind === "bars" ? chartBars(c) : chartSeries(c);
+function svgToPng(svg, scale = 2) {
+  return new Promise((res, rej) => { const m = svg.match(/viewBox="0 0 (\d+) (\d+)"/), w = +m[1], h = +m[2], img = new Image(), u = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+    img.onload = () => { const cv = document.createElement("canvas"); cv.width = w * scale; cv.height = h * scale; const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u); cv.toBlob((b) => b ? res(b) : rej(new Error("PNG fehlgeschlagen")), "image/png"); };
+    img.onerror = () => rej(new Error("Grafik konnte nicht gerendert werden")); img.src = u; });
+}
+const saveBlob = (name, blob) => { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+const median = (a) => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+function isoWeek(dIso) { const d = new Date(dIso), t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())), day = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1)), wk = Math.ceil(((t - y0) / 864e5 + 1) / 7); const mon = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() - day + 1)); return { key: t.getUTCFullYear() + "-" + String(wk).padStart(2, "0"), label: "KW " + wk, label2: String(mon.getUTCDate()).padStart(2, "0") + "." + String(mon.getUTCMonth() + 1).padStart(2, "0") + ".", mon: mon.getTime() }; }
+function weekAxis(isos) { // lückenlose Wochenachse von der ersten bis zur letzten Woche
+  if (!isos.length) return []; const ws = isos.map(isoWeek), a = Math.min(...ws.map((w) => w.mon)), b = Math.max(...ws.map((w) => w.mon)), out = [];
+  for (let t = a; t <= b + 36e5; t += 7 * 864e5) { const d = new Date(t); out.push(isoWeek(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()).toISOString())); if (out.length > 160) break; }
+  return out.filter((w, i, arr) => !i || w.key !== arr[i - 1].key);
+}
+function buildCharts(D, cohortId) {
+  const parts = D.parts.filter((p) => !cohortId || p.cohort_id === cohortId), ids = new Set(parts.map((p) => p.id));
+  const dels = D.dels.filter((d) => ids.has(d.participant_id)), resp = D.resp.filter((r) => ids.has(r.participant_id));
+  const coh = cohortId ? S.cohorts.find((c) => c.id === cohortId)?.name : "alle Kohorten";
+  const used = parts.filter((p) => p.last_seen || p.self_enrolled).length;
+  const foot = `Learning Traces · ${S.study.title} · ${coh} · ${used} Teilnehmende · Stand ${new Date().toLocaleDateString("de-AT")}${D.me ? " · " + D.me : ""}`;
+  const pct = (a, b) => b ? a / b * 100 : null, rate = (list) => pct(list.filter((d) => d.completed_at).length, list.length);
+  const tipRate = (name, list) => `${name}: ${nf(rate(list), 0)} % (${list.filter((d) => d.completed_at).length} von ${list.length} fälligen Abfragen beantwortet)`;
+  const weeks = weekAxis([...dels.map((d) => d.due_at), ...resp.map((r) => r.created_at)]);
+  const byW = (list, f) => { const m = new Map(); list.forEach((x) => { const k = isoWeek(f(x)).key; (m.get(k) || m.set(k, []).get(k)).push(x); }); return m; };
+  const dW = byW(dels, (d) => d.due_at);
+  const subs = [...new Map(resp.map((r) => [r.submission_id, r])).values()], sW = byW(subs, (r) => r.created_at);
+  const lat = dels.filter((d) => d.completed_at).map((d) => ({ due_at: d.due_at, m: Math.max(0, (new Date(d.completed_at) - new Date(d.due_at)) / 6e4) })), lW = byW(lat, (d) => d.due_at);
+  const aud = resp.filter((r) => +r.audio_seconds > 0), aW = byW(aud, (r) => r.created_at);
+  const wk = (fn) => weeks.map((w) => ({ label: w.label, label2: w.label2, ...fn(w) }));
+  const perPerson = parts.map((p) => dels.filter((d) => d.participant_id === p.id)).filter((l) => l.length).map(rate);
+  const bins = [[0, 20], [20, 40], [40, 60], [60, 80], [80, 100.01]];
+  const sub0 = "Anteil der beantworteten an den fälligen Abfragen";
+  return [
+    { id: "compliance-woche", kind: "series", type: "line", unit: "%", max: 100, ylabel: "Compliance in %", title: "Compliance je Kalenderwoche", sub: sub0 + ", nach Woche der Fälligkeit", foot,
+      rows: wk((w) => { const l = dW.get(w.key) || []; return { v: rate(l), n: l.length, show: nf(rate(l), 0) + " %", tip: tipRate(w.label, l) }; }), cols: ["Kalenderwoche", "Wochenbeginn", "Compliance in %", "fällige Abfragen"], data: (r) => [r.label, r.label2, r.v == null ? "" : r.v.toFixed(1).replace(".", ","), r.n] },
+    { id: "eintraege-woche", kind: "series", type: "bar", ylabel: "Einträge", title: "Einträge je Kalenderwoche", sub: "Anzahl abgesendeter Einträge, nach Woche des Absendens", foot,
+      rows: wk((w) => { const n = (sW.get(w.key) || []).length; return { v: n, show: String(n), tip: `${w.label}: ${n} Einträge` }; }), cols: ["Kalenderwoche", "Wochenbeginn", "Einträge"], data: (r) => [r.label, r.label2, r.v] },
+    { id: "compliance-kohorte", kind: "bars", unit: "%", max: 100, title: "Compliance je Kohorte", sub: sub0 + ", je Kurs", foot,
+      rows: S.cohorts.filter((c) => !cohortId || c.id === cohortId).map((c) => { const pi = new Set(parts.filter((p) => p.cohort_id === c.id).map((p) => p.id)), l = dels.filter((d) => pi.has(d.participant_id)); return { label: c.name, v: rate(l), n: l.length, show: `${nf(rate(l), 0)} %  (n = ${l.length})`, tip: tipRate(c.name, l) }; }), cols: ["Kohorte", "Compliance in %", "fällige Abfragen"], data: (r) => [r.label, r.v == null ? "" : r.v.toFixed(1).replace(".", ","), r.n] },
+    { id: "compliance-abfrage", kind: "bars", unit: "%", max: 100, title: "Compliance je Abfrage", sub: sub0 + ", je Fragebogen", foot,
+      rows: S.prompts.map((p) => { const l = dels.filter((d) => d.prompt_id === p.id); return { label: p.title, v: rate(l), n: l.length, show: `${nf(rate(l), 0)} %  (n = ${l.length})`, tip: tipRate(p.title, l) }; }), cols: ["Abfrage", "Compliance in %", "fällige Abfragen"], data: (r) => [r.label, r.v == null ? "" : r.v.toFixed(1).replace(".", ","), r.n] },
+    { id: "compliance-verteilung", kind: "series", type: "bar", ylabel: "Personen", title: "Verteilung der Compliance je Person", sub: "Anzahl der Personen je Compliance-Bereich (Personen mit mindestens einer fälligen Abfrage)", foot,
+      rows: bins.map(([a, b]) => { const n = perPerson.filter((v) => v >= a && v < b).length, lb = `${a}–${Math.min(100, b)} %`; return { label: lb, v: n, show: String(n), tip: `${lb}: ${n} Personen` }; }), cols: ["Compliance-Bereich", "Personen"], data: (r) => [r.label, r.v] },
+    { id: "antwortzeit-woche", kind: "series", type: "line", ylabel: "Minuten (Median)", title: "Zeit bis zur Antwort je Kalenderwoche", sub: "Median der Minuten zwischen Fälligkeit und Absenden", foot,
+      rows: wk((w) => { const l = (lW.get(w.key) || []).map((x) => x.m), v = median(l); return { v, n: l.length, show: nf(v, 0), tip: `${w.label}: Median ${nf(v, 0)} Minuten (${l.length} Antworten)` }; }), cols: ["Kalenderwoche", "Wochenbeginn", "Median Minuten", "Antworten"], data: (r) => [r.label, r.label2, r.v == null ? "" : r.v.toFixed(1).replace(".", ","), r.n] },
+    { id: "audiodauer-woche", kind: "series", type: "line", ylabel: "Sekunden (Median)", title: "Dauer der Audioantworten je Kalenderwoche", sub: "Median der Aufnahmedauer in Sekunden", foot,
+      rows: wk((w) => { const l = (aW.get(w.key) || []).map((x) => +x.audio_seconds), v = median(l); return { v, n: l.length, show: nf(v, 0), tip: `${w.label}: Median ${nf(v, 0)} Sekunden (${l.length} Aufnahmen)` }; }), cols: ["Kalenderwoche", "Wochenbeginn", "Median Sekunden", "Aufnahmen"], data: (r) => [r.label, r.label2, r.v == null ? "" : r.v.toFixed(1).replace(".", ","), r.n] },
+  ];
+}
+async function chartsTab() {
+  M().innerHTML = head(S.study.title, "Gra<em>fiken</em>") + `<p class="muted">Lade Daten …</p>`;
+  const nowIso = new Date().toISOString();
+  if (!S.chartData || S.chartData.study !== S.study.id) {
+    const [parts, dels, resp, me] = await Promise.all([
+      allRows(() => sb.from("esm_participants").select("id, cohort_id, last_seen, self_enrolled").eq("study_id", S.study.id).order("id")),
+      allRows(() => sb.from("esm_deliveries").select("id, participant_id, prompt_id, due_at, completed_at, esm_participants!inner(study_id)").eq("esm_participants.study_id", S.study.id).lte("due_at", nowIso).order("id")),
+      allRows(() => sb.from("esm_responses").select("id, submission_id, audio_seconds, created_at, participant_id, esm_participants!inner(study_id)").eq("esm_participants.study_id", S.study.id).order("id")),
+      sb.from("esm_researchers").select("full_name, institution").eq("user_id", S.user.id).maybeSingle().then(must),
+    ]);
+    S.chartData = { study: S.study.id, parts, dels, resp, me: [me?.full_name, me?.institution].filter(Boolean).join(", ") };
+  }
+  const draw = () => {
+    const charts = buildCharts(S.chartData, S.chartCohort || null).map((c) => ({ ...c, svg: chartSvg(c) }));
+    M().innerHTML = head(S.study.title, "Gra<em>fiken</em>", `<label class="field" style="margin:0;min-width:200px"><span>Kohorte</span><select id="chCoh"><option value="">alle Kohorten</option>${S.cohorts.map((c) => `<option value="${c.id}" ${S.chartCohort === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label><button class="btn ghost" id="chReload">Aktualisieren</button><button class="btn primary" id="chZip">Alle Grafiken (ZIP)</button>`) + `
+      <p class="muted" style="max-width:820px">Grafiken zu Rücklauf und Verlauf der Erhebung, fertig für Bericht und Publikation. Jede Grafik lässt sich als Bild (PNG, doppelte Auflösung) oder als Vektorgrafik (SVG) speichern; das ZIP enthält zusätzlich die Zahlen zu jeder Grafik als CSV. Gezählt werden nur bereits fällige Abfragen.</p>
+      <div class="chartgrid">${charts.map((c, i) => `<div class="card chart"><div class="chartbox">${c.svg}</div>
+        <div class="row" style="margin-top:10px"><button class="btn ghost small" data-png="${i}">PNG</button><button class="btn ghost small" data-svg="${i}">SVG</button><button class="btn ghost small" data-csv="${i}">Daten (CSV)</button>
+        <details class="small" style="margin-left:auto"><summary>Zahlen anzeigen</summary><div class="tbl" style="margin-top:8px"><table><thead><tr>${c.cols.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${c.rows.map((r) => `<tr>${c.data(r).map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details></div></div>`).join("")}</div>`;
+    const name = (c, ext) => `${slug(S.study.title)}_${c.id}_${today()}.${ext}`, rowsOf = (c) => [c.cols, ...c.rows.map(c.data)];
+    document.getElementById("chCoh").onchange = (e) => { S.chartCohort = e.target.value || null; draw(); };
+    document.getElementById("chReload").onclick = () => { S.chartData = null; chartsTab(); };
+    M().querySelectorAll("[data-png]").forEach((b) => b.onclick = async () => { const c = charts[+b.dataset.png]; try { saveBlob(name(c, "png"), await svgToPng(c.svg)); } catch (e) { toast(e.message); } });
+    M().querySelectorAll("[data-svg]").forEach((b) => b.onclick = () => { const c = charts[+b.dataset.svg]; saveBlob(name(c, "svg"), new Blob([c.svg], { type: "image/svg+xml;charset=utf-8" })); });
+    M().querySelectorAll("[data-csv]").forEach((b) => b.onclick = () => { const c = charts[+b.dataset.csv]; download(name(c, "csv"), csv(rowsOf(c))); });
+    document.getElementById("chZip").onclick = async () => {
+      const z = new JSZip(); toast("ZIP wird erstellt …");
+      for (const c of charts) { z.file("png/" + name(c, "png"), await svgToPng(c.svg)); z.file("svg/" + name(c, "svg"), c.svg); z.file("daten/" + name(c, "csv"), "﻿" + csv(rowsOf(c))); }
+      z.file("LIESMICH.txt", `Learning Traces – Grafiken\r\nStudie: ${S.study.title}\r\nKohorte: ${S.chartCohort ? S.cohorts.find((c) => c.id === S.chartCohort)?.name : "alle"}\r\nErstellt: ${new Date().toLocaleString("de-AT")}\r\n\r\nCompliance = beantwortete / fällige Abfragen. Gezählt werden nur Abfragen, deren Fälligkeit zum Zeitpunkt der Erstellung erreicht war.\r\nKalenderwochen nach ISO 8601 (Wochenbeginn Montag).\r\nOrdner: png (Bilder), svg (Vektorgrafiken), daten (Zahlen je Grafik als CSV, Trennzeichen Semikolon).\r\n`);
+      saveBlob(`${slug(S.study.title)}_Grafiken_${today()}.zip`, await z.generateAsync({ type: "blob" }));
+    };
+  };
+  draw();
+}
+
+// ---------- Änderungsprotokoll ----------
+const AUD_ENT = { esm_studies: "Studie", esm_cohorts: "Kohorte", esm_prompts: "Abfrage", esm_schedules: "Zeitplan", esm_schedule_overrides: "Triggerzeit der Kohorte", esm_participants: "Teilnahmecode", esm_imprint: "Impressum", esm_researchers: "Profil Forschende", esm_responses: "Antwort" };
+const AUD_ACT = { insert: "angelegt", update: "geändert", delete: "gelöscht" };
+const AUD_FLD = { title: "Titel", description: "Beschreibung", welcome_text: "Begrüßung", timezone: "Zeitzone", active: "aktiv (live)", info_text: "Studieninformation", consent_text: "Einwilligungstext", consent_items: "Einwilligungspunkte", consent_required: "Einwilligung erforderlich", consent_version: "Version der Einwilligung", contact: "Kontakt", name: "Name", start_date: "Startdatum", course_days: "Kurstage", join_open: "Anmeldung offen", join_max: "Höchstzahl", phase: "Phase", intro: "Einleitung", questions: "Fragen", allow_self_start: "Selbststart erlaubt", sort: "Reihenfolge", fire_date: "Festes Datum", day_offset: "Abstand in Tagen", repeat_count: "Wiederholungen", repeat_every: "Wiederholung alle (Tage)", time_from: "Uhrzeit von", time_to: "Uhrzeit bis", expires_minutes: "Antwortfenster (Minuten)", reminder_minutes: "Erinnerung nach (Minuten)", label: "Bezeichnung", anchor: "Bezugspunkt", code: "Code", cohort_id: "Kohorte (ID)", prompt_id: "Abfrage (ID)", schedule_id: "Zeitplan (ID)", study_id: "Studie (ID)", withdrawn_at: "Widerruf am", withdrawal_delete: "Löschwunsch", self_enrolled: "Selbstanmeldung", body: "Text", full_name: "Name", function_title: "Funktion", role: "Rolle", institution: "Institution", contact_email: "Kontakt-E-Mail", transcript: "Transkript", transcript_model: "Transkriptionsmodell", transcript_checked: "Transkript geprüft", audio_deleted_at: "Audiodatei gelöscht am", id: "ID", user_id: "Konto (ID)" };
+const audVal = (v) => v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+async function auditTab() {
+  M().innerHTML = head(S.study.title, "Änderungs<em>protokoll</em>") + `<p class="muted">Lade …</p>`;
+  const rows = await allRows(() => sb.from("esm_audit_log").select("*").or(`study_id.eq.${S.study.id},study_id.is.null`).order("id", { ascending: false }));
+  const ents = [...new Set(rows.map((r) => r.entity))];
+  const flt = S.auditEnt || "", list = rows.filter((r) => !flt || r.entity === flt);
+  const short = (s) => { s = audVal(s); return s.length > 90 ? s.slice(0, 88) + "…" : s; };
+  const chg = (r) => { const e = Object.entries(r.changes || {}).filter(([k]) => r.action === "update" || !/(^id$|_id$)/.test(k)); if (!e.length) return r.action === "delete" ? "<span class=\"muted\">Eintrag entfernt</span>" : "";
+    const lim = r.action === "update" ? 12 : 5;
+    return e.slice(0, lim).map(([k, v]) => `<div><b>${esc(AUD_FLD[k] || k)}:</b> ${r.action === "update" ? `<span class="muted">${esc(short(v.alt)) || "leer"}</span> → ${esc(short(v.neu)) || "leer"}` : esc(short(v.neu ?? v.alt))}</div>`).join("") + (e.length > lim ? `<div class="muted">… ${e.length - lim} weitere Felder im Export</div>` : ""); };
+  M().innerHTML = head(S.study.title, "Änderungs<em>protokoll</em>", `<label class="field" style="margin:0;min-width:200px"><span>Bereich</span><select id="auEnt"><option value="">alle Bereiche</option>${ents.map((e) => `<option value="${e}" ${flt === e ? "selected" : ""}>${esc(AUD_ENT[e] || e)}</option>`).join("")}</select></label><button class="btn primary" id="auCsv">Protokoll exportieren (CSV)</button>`) + `
+    <p class="muted" style="max-width:820px">Die Datenbank schreibt jede Änderung an Studie, Einwilligungstexten, Kohorten, Abfragen, Zeitplan, Teilnahmecodes, Impressum und Profil selbsttätig mit: Zeitpunkt, Person, alter und neuer Wert. Einträge lassen sich im Forschungsbereich weder ändern noch löschen. Bei Antworten wird nur festgehalten, dass ein Transkript bearbeitet, geprüft oder eine Audiodatei gelöscht wurde, nie der Inhalt.</p>
+    <div class="notice small" style="margin-bottom:14px">Das Protokoll beginnt am 05.12.2026. Frühere Änderungen sind nicht erfasst. Angezeigt werden die Einträge dieser Studie sowie studienübergreifende Einträge (Impressum, Profil). ${list.length} Einträge.</div>
+    <div class="tbl"><table><thead><tr><th>Zeitpunkt</th><th>Person</th><th>Bereich</th><th>Aktion</th><th>Objekt</th><th>Änderung</th></tr></thead><tbody>
+    ${list.slice(0, 400).map((r) => `<tr style="vertical-align:top"><td class="mono small" style="white-space:nowrap">${new Date(r.at).toLocaleString("de-AT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" })}</td><td>${esc(r.actor_name || "–")}</td><td>${esc(AUD_ENT[r.entity] || r.entity)}</td><td><span class="pill ${r.action === "delete" ? "err" : r.action === "insert" ? "ok" : ""}">${AUD_ACT[r.action] || r.action}</span></td><td>${esc(r.entity_label || "")}</td><td class="small">${chg(r)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">Noch keine Änderungen protokolliert.</td></tr>`}
+    </tbody></table></div>${list.length > 400 ? `<p class="small muted">Angezeigt werden die neuesten 400 Einträge; der Export enthält alle.</p>` : ""}`;
+  document.getElementById("auEnt").onchange = (e) => { S.auditEnt = e.target.value; auditTab(); };
+  document.getElementById("auCsv").onclick = () => {
+    const out = [["Nr", "Zeitpunkt (ISO)", "Zeitpunkt (lokal)", "Person", "Bereich", "Aktion", "Objekt", "Objekt-ID", "Feld", "Alter Wert", "Neuer Wert"]];
+    [...rows].reverse().forEach((r) => { const e = Object.entries(r.changes || {}), base = [r.id, r.at, new Date(r.at).toLocaleString("de-AT"), r.actor_name || "", AUD_ENT[r.entity] || r.entity, AUD_ACT[r.action] || r.action, r.entity_label || "", r.entity_id || ""];
+      if (!e.length) out.push([...base, "", "", ""]); e.forEach(([k, v]) => out.push([...base, AUD_FLD[k] || k, audVal(v.alt), audVal(v.neu)])); });
+    download(`${slug(S.study.title)}_Aenderungsprotokoll_${today()}.csv`, csv(out));
+  };
+}
 </script>
 </body>
 </html>
