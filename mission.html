@@ -56,6 +56,44 @@
 const C = window.LS_CONFIG;
 const sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_KEY);
 const CHAT_API = C.API.replace("esm-participant", "esm-chat");
+const MC_API = C.API.replace("esm-participant", "esm-mission");
+const b64ToU8 = (b64) => { const p = "=".repeat((4 - b64.length % 4) % 4), raw = atob((b64 + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...raw].map((c) => c.charCodeAt(0))); };
+async function mc(body) {
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(MC_API, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + session.access_token }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Verbindung fehlgeschlagen");
+  return j;
+}
+const pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+async function pushState() {
+  if (!pushSupported) return "unsupported";
+  if (Notification.permission === "denied") return "denied";
+  try { const reg = await navigator.serviceWorker.ready; return (await reg.pushManager.getSubscription()) ? "on" : "off"; } catch { return "off"; }
+}
+async function pushOn() {
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") throw new Error("Benachrichtigungen wurden nicht erlaubt.");
+  const { vapid_public } = await mc({ action: "push_key" });
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(vapid_public) });
+  await mc({ action: "subscribe", subscription: sub.toJSON() });
+}
+async function pushOff() {
+  const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+  if (sub) { await mc({ action: "unsubscribe", endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+}
+async function pushCard() {
+  const box = document.getElementById("pushBox"); if (!box) return;
+  const st = await pushState(), ios = /iPhone|iPad/.test(navigator.userAgent), standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  box.innerHTML = st === "on" ? `<div class="card item"><div class="row"><b style="flex:1">Benachrichtigungen sind an</b><button class="btn ghost small" id="pOff">Ausschalten</button></div><div class="meta">Du wirst bei neuen Nachrichten und neuen Einträgen benachrichtigt. Die Meldung nennt nur den Code.</div></div>`
+    : st === "off" ? `<div class="card item"><b>Benachrichtigungen</b><div class="meta" style="margin-bottom:10px">Meldung bei neuen Nachrichten und neuen Einträgen, nur mit Code, ohne Inhalt.</div><button class="btn primary block" id="pOn">Benachrichtigungen einschalten</button></div>`
+    : st === "denied" ? `<div class="notice">Benachrichtigungen sind für diese App blockiert. Erlaube sie in den Einstellungen des Geräts.</div>`
+    : `<div class="notice">${ios && !standalone ? "Für Benachrichtigungen die App zuerst über „Teilen“ → „Zum Home-Bildschirm“ installieren und von dort öffnen." : "Dieser Browser unterstützt keine Benachrichtigungen."}</div>`;
+  document.getElementById("pOn")?.addEventListener("click", async (e) => { e.target.disabled = true; try { await pushOn(); toast("Benachrichtigungen eingeschaltet"); } catch (er) { toast(er.message); } pushCard(); });
+  document.getElementById("pOff")?.addEventListener("click", async (e) => { e.target.disabled = true; try { await pushOff(); toast("Benachrichtigungen ausgeschaltet"); } catch (er) { toast(er.message); } pushCard(); });
+}
 const $app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const dt = (iso) => iso ? new Date(iso).toLocaleString("de-AT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "–";
@@ -155,7 +193,9 @@ async function overview() {
       <div class="card kpi"><span>Audio gesamt</span><b>${audioMin} min</b></div>
       <div class="card kpi"><span>Neue Nachrichten</span><b>${S.unread}</b><small>ungelesen</small></div></div>
     <h3 style="margin:22px 0 10px">Braucht <em>Aufmerksamkeit</em></h3>
-    ${low.length ? low.slice(0, 8).map((p) => `<div class="card item"><div class="row"><span class="code">${esc(p.code)}</span><span class="muted small">${esc(S.cohorts[p.cohort_id] || "")}</span><span style="flex:1"></span><b>${Math.round(p.rate * 100)} %</b></div><div class="bar"><i style="width:${Math.round(p.rate * 100)}%"></i></div><div class="meta">${p.done} von ${p.due} beantwortet · zuletzt aktiv ${dt(p.last_seen)}</div></div>`).join("") : `<p class="muted">Niemand liegt unter 50 % Rücklauf.</p>`}`;
+    ${low.length ? low.slice(0, 8).map((p) => `<div class="card item"><div class="row"><span class="code">${esc(p.code)}</span><span class="muted small">${esc(S.cohorts[p.cohort_id] || "")}</span><span style="flex:1"></span><b>${Math.round(p.rate * 100)} %</b></div><div class="bar"><i style="width:${Math.round(p.rate * 100)}%"></i></div><div class="meta">${p.done} von ${p.due} beantwortet · zuletzt aktiv ${dt(p.last_seen)}</div></div>`).join("") : `<p class="muted">Niemand liegt unter 50 % Rücklauf.</p>`}
+    <h3 style="margin:22px 0 10px">Auf dem <em>Laufenden</em></h3><div id="pushBox"></div>`;
+  pushCard();
 }
 async function participants() {
   M().innerHTML = head("Teil<em>nehmende</em>") + `<p class="muted">Lade …</p>`;
