@@ -1685,7 +1685,8 @@ async function demoTab() {
   M().innerHTML = head("Einstellungen", "Demografische <em>Daten</em>", `<button class="btn ghost" id="dmPv">Vorschau</button><button class="btn ghost" id="dmCsv">Angaben exportieren (CSV)</button>`) + `
     <p class="muted" style="max-width:820px">Die Angaben werden einmalig abgefragt: beim ersten Einstieg in die Studie, nach der Einwilligung und vor der Startseite. Sie werden unter dem Code gespeichert und lassen sich danach in der App nicht mehr ändern. Bisher liegen Angaben von ${count ?? 0} Personen vor.</p>
     <div class="card" style="max-width:920px">
-      <label class="check" style="margin-bottom:14px"><input type="checkbox" id="dmOn" ${cfg.enabled ? "checked" : ""}> Demografische Daten beim ersten Einstieg abfragen</label>
+      <div class="notice ${cfg.enabled && items.length ? "ok" : "err"}" id="dmState" style="margin-bottom:14px">${cfg.enabled && items.length ? "<b>Die Abfrage ist eingeschaltet.</b> Teilnehmende werden beim ersten Einstieg einmal gefragt." : "<b>Die Abfrage ist ausgeschaltet.</b> Teilnehmende werden derzeit nicht gefragt" + (items.length ? ", obwohl Angaben angelegt sind. Zum Einschalten das Häkchen setzen und speichern." : ".")}</div>
+      <label class="check" style="margin-bottom:14px;font-weight:600"><input type="checkbox" id="dmOn" ${cfg.enabled ? "checked" : ""}> Demografische Daten beim ersten Einstieg abfragen</label>
       <label class="field"><span>Einleitungstext in der App (optional)</span><textarea id="dmIntro" style="min-height:60px" placeholder="Leer lassen für den Standardtext.">${esc(cfg.intro || "")}</textarea></label>
       <div class="row" style="margin-bottom:12px"><h3 style="margin:0;flex:1">Angaben</h3><button type="button" class="btn ghost small" id="dmPreset">Typische Angaben der Pflegewissenschaft einfügen</button><button type="button" class="btn ghost small" id="dmAdd">+ Weitere Angabe</button></div>
       <div id="dmList"></div>
@@ -1710,8 +1711,8 @@ async function demoTab() {
     list.querySelectorAll("[data-dn]").forEach((b) => b.onclick = () => { read(); const i = +b.dataset.dn; [items[i + 1], items[i]] = [items[i], items[i + 1]]; draw(); });
   };
   draw();
-  document.getElementById("dmAdd").onclick = () => { read(); items.push({ id: demoId(), label: "", type: "choice", required: false, options: [] }); draw(); list.lastElementChild?.querySelector(".dl")?.focus(); };
-  document.getElementById("dmPreset").onclick = () => { read(); const have = new Set(items.map((i) => i.label.toLowerCase())); const add = DEMO_PRESET().filter((i) => !have.has(i.label.toLowerCase())); items.push(...add); draw(); toast(add.length ? `${add.length} Angaben eingefügt – bitte anpassen und speichern` : "Die typischen Angaben sind bereits vorhanden"); };
+  document.getElementById("dmAdd").onclick = () => { read(); items.push({ id: demoId(), label: "", type: "choice", required: false, options: [] }); draw(); if (items.length === 1) document.getElementById("dmOn").checked = true; list.lastElementChild?.querySelector(".dl")?.focus(); };
+  document.getElementById("dmPreset").onclick = () => { read(); const have = new Set(items.map((i) => i.label.toLowerCase())); const add = DEMO_PRESET().filter((i) => !have.has(i.label.toLowerCase())); items.push(...add); draw(); document.getElementById("dmOn").checked = true; toast(add.length ? `${add.length} Angaben eingefügt und Abfrage eingeschaltet – bitte prüfen und speichern` : "Die typischen Angaben sind bereits vorhanden"); };
   const collect = () => { read(); return { enabled: document.getElementById("dmOn").checked, intro: document.getElementById("dmIntro").value.trim(), items }; };
   document.getElementById("dmSave").onclick = async () => {
     const c = collect();
@@ -1719,7 +1720,7 @@ async function demoTab() {
     const bad = c.items.find((i) => i.type === "choice" && (i.options || []).length < 2); if (bad) return toast(`„${bad.label}“ braucht mindestens zwei Antwortmöglichkeiten`);
     if (c.enabled && !c.items.length) return toast("Bitte mindestens eine Angabe anlegen oder die Abfrage ausschalten");
     must(await sb.from("esm_studies").update({ demographics: c }).eq("id", S.study.id).select());
-    await loadStudies(); toast("Demografische Daten gespeichert"); demoTab();
+    await loadStudies(); toast(c.enabled ? "Gespeichert – die Abfrage ist eingeschaltet" : c.items.length ? "Gespeichert – die Abfrage ist aber ausgeschaltet" : "Gespeichert"); demoTab();
   };
   document.getElementById("dmPv").onclick = () => { const c = collect(); if (!c.items.length) return toast("Noch keine Angaben angelegt"); S.pvDemo = c; preview("demo"); };
   document.getElementById("dmCsv").onclick = demoCsv;
