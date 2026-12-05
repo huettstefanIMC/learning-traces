@@ -435,7 +435,7 @@ async function participants() {
   const consCell = (p) => !S.study.consent_required ? '<span class="muted">–</span>' : consOf(p) ? `<span class="pill ok">${dt(consOf(p).consented_at)}</span>` : '<span class="pill orange">offen</span>';
   const statCell = (p) => p.withdrawn_at ? `<span class="pill err">beendet ${d8(p.withdrawn_at.slice(0, 10))}</span>${p.withdrawal_delete ? ' <span class="pill err">Löschung gewünscht</span>' : ""}` : p.active ? '<span class="pill ok">aktiv</span>' : '<span class="pill err">inaktiv</span>';
   const coh = Object.fromEntries(S.cohorts.map((c) => [c.id, c]));
-  M().innerHTML = head(S.study.title, "Teil<em>nehmende</em>", `<button class="btn ghost" id="consCsv">Einwilligungen (CSV)</button><button class="btn ghost" id="print">Einladungsblätter</button><button class="btn primary" id="add">Codes erzeugen</button>`) + `
+  M().innerHTML = head(S.study.title, "Teil<em>nehmende</em>", `<button class="btn ghost" id="consCsv">Einwilligungen (CSV)</button><button class="btn ghost" id="print">Einladungsblätter</button><button class="btn ghost" id="keys">Schlüsselanhänger</button><button class="btn primary" id="add">Codes erzeugen</button>`) + `
     <p class="small muted">App-Link für Einladungen: <span class="mono">${esc(appUrl())}</span> · <a href="#" id="setUrl">ändern</a></p>
     <div class="tbl"><table><thead><tr><th>Code</th><th>Kohorte</th><th>Start</th><th>Einwilligung</th><th>Push</th><th>Zuletzt aktiv</th><th>Status</th><th></th></tr></thead><tbody>
     ${list.map((p) => `<tr data-id="${p.id}"><td class="mono">${esc(p.code)}</td><td>${esc(coh[p.cohort_id]?.name || "–")}</td>
@@ -459,6 +459,7 @@ async function participants() {
     },
   });
   document.getElementById("print").onclick = () => printInvites(list.filter((p) => p.active));
+  document.getElementById("keys").onclick = () => { const l = list.filter((p) => p.active); if (!l.length) return toast("Noch keine Codes vorhanden. Unter „Kurse & Kohorten“ → „Codes & Druck“ lassen sich Codes erzeugen."); printKeytags(l); };
   document.getElementById("consCsv").onclick = () => download(`${slug(S.study.title)}_einwilligungen_${today()}.csv`, csv([["code", "kohorte", "einwilligung_version", "eingewilligt_am", "teilnahme_beendet_am", "loeschung_gewuenscht"],
     ...list.map((p) => { const c = cons.filter((x) => x.participant_id === p.id).sort((a, b) => b.version - a.version)[0]; return [p.code, coh[p.cohort_id]?.name, c?.version, c?.consented_at, p.withdrawn_at, p.withdrawn_at ? (p.withdrawal_delete ? "ja" : "nein") : ""]; })]));
   M().querySelectorAll("tr[data-id]").forEach((tr) => tr.querySelectorAll("button").forEach((b) => b.onclick = () => {
@@ -569,7 +570,7 @@ async function cohorts() {
     <p class="small muted">Versetzter Studieneinstieg: Jeder Kurs ist eine Kohorte mit eigenen Kurstagen, eigenem QR-Code zur Selbstanmeldung und – wenn nötig – eigenen Triggerzeiten. Der Zeitplan gilt für alle Kohorten; pro Kurs kannst du die Uhrzeiten einzelner Einträge abweichend einstellen, zum Beispiel wenn ein Kurs früher endet.</p>
     <div class="tbl"><table><thead><tr><th>Name</th><th>Kurstage</th><th>Kursende</th><th>Studienstart</th><th>Triggerzeiten</th><th>Teilnehmende</th><th>Selbstanmeldung</th><th></th></tr></thead><tbody>
     ${S.cohorts.map((c) => { const cd = c.course_days || []; return `<tr data-id="${c.id}"><td>${esc(c.name)}</td><td>${cd.length ? cd.map((d) => d8(d)).join(" · ") : '<span class="muted">–</span>'}</td><td>${cd.length ? d8(cd[cd.length - 1]) : "–"}</td><td>${d8(c.start_date)}</td><td>${(() => { const n = ovs.filter((o) => o.cohort_id === c.id).length; return n ? `<span class="pill orange">${n} eigene</span>` : '<span class="muted">Standard</span>'; })()}</td><td style="white-space:nowrap">${usedOf(c)} dabei<br><span class="muted small">${freeOf(c).length} Codes frei</span></td><td>${c.join_open ? (nIn(c) >= c.join_max ? '<span class="pill err">voll</span>' : '<span class="pill ok">offen</span>') : '<span class="pill">geschlossen</span>'}</td>
-      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="codes">Codes</button><button class="btn ghost small" data-a="qr">QR-Code</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">Noch keine Kohorten.</td></tr>`}
+      <td class="row" style="justify-content:flex-end;flex-wrap:nowrap"><button class="btn ghost small" data-a="codes">Codes &amp; Druck</button><button class="btn ghost small" data-a="qr">QR-Code</button><button class="btn ghost small" data-a="edit">Bearbeiten</button></td></tr>`; }).join("") || `<tr><td colspan="8" class="muted">Noch keine Kohorten.</td></tr>`}
     </tbody></table></div>`;
   const edit = (c) => { let getDays; dialog({
     eyebrow: "Kohorte", title: c ? "Kohorte bearbeiten" : "Neue Kohorte",
