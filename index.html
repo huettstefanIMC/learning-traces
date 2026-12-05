@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="stylesheet" href="style.css">
 <style>
+  fieldset.dq { border: 0; padding: 0; margin: 0 0 18px; } fieldset.dq legend { font: 600 15px var(--sans); border-left: 3px solid var(--orange); padding-left: 9px; margin-bottom: 8px; } fieldset.dq .check { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 6px; background: #fff; } fieldset.dq .check input { width: 20px; height: 20px; flex: none; margin: 1px 0 0; accent-color: var(--orange-strong); } fieldset.dq .check { text-align: left; cursor: pointer; }
   .wrap { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 28px) 20px calc(env(safe-area-inset-bottom) + 40px); }
   header.top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
   .brand { display: flex; align-items: center; gap: 10px; font: 600 13px var(--sans); color: var(--ink-2); }
@@ -317,7 +318,44 @@ function showInfo() {
   };
 }
 
+// Demografische Angaben: einmalig beim ersten Einstieg (eigene Serverfunktion)
+const DEMO_API = C.API.replace("esm-participant", "esm-demo");
+let demoDone = false;
+async function demoApi(body) {
+  const r = await fetch(DEMO_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body, code }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "Verbindung fehlgeschlagen");
+  return j;
+}
+function showDemo(d) {
+  view = "demo";
+  document.getElementById("logoutBtn").classList.remove("hidden");
+  const field = (it) => it.type === "choice"
+    ? `<fieldset class="dq"><legend>${esc(it.label)}${it.required ? "" : ' <span class="muted">(freiwillig)</span>'}</legend>${(it.options || []).map((o) => `<label class="check"><input type="radio" name="d_${esc(it.id)}" value="${esc(o)}"> ${esc(o)}</label>`).join("")}</fieldset>`
+    : `<label class="field"><span>${esc(it.label)}${it.required ? "" : " (freiwillig)"}</span>${it.type === "number" ? `<input type="number" inputmode="decimal" data-d="${esc(it.id)}" ${it.min != null ? `min="${it.min}"` : ""} ${it.max != null ? `max="${it.max}"` : ""}>` : `<input type="text" maxlength="300" data-d="${esc(it.id)}">`}</label>`;
+  $view.innerHTML = `<div class="eyebrow">Einmalig zu Beginn</div><h1>Ein paar Angaben <em>zu dir</em></h1>
+    <p class="muted">${esc(d.intro || "Diese Angaben helfen, die Gruppe der Teilnehmenden zu beschreiben. Sie werden nur einmal abgefragt und unter deinem Code gespeichert, ohne Namen.")}</p>
+    <form id="df" class="card" style="margin-top:14px">${d.items.map(field).join("")}
+      <div id="dErr" class="notice err hidden" style="margin-bottom:12px"></div>
+      <button class="btn primary" style="width:100%">Speichern und weiter</button></form>`;
+  document.getElementById("df").onsubmit = async (e) => {
+    e.preventDefault();
+    const a = {}, err = document.getElementById("dErr");
+    for (const it of d.items) {
+      const v = it.type === "choice" ? ($view.querySelector(`input[name="d_${CSS.escape(it.id)}"]:checked`)?.value ?? "") : ($view.querySelector(`[data-d="${CSS.escape(it.id)}"]`)?.value.trim() ?? "");
+      if (!v && it.required) { err.textContent = `Bitte „${it.label}“ ausfüllen.`; err.classList.remove("hidden"); return; }
+      a[it.id] = v;
+    }
+    if (PREVIEW) { demoDone = true; return showHome(); }
+    try { await demoApi({ action: "save", answers: a }); demoDone = true; showHome(); }
+    catch (x) { err.textContent = x.message; err.classList.remove("hidden"); }
+  };
+}
+
 async function showHome() {
+  if (!PREVIEW && !demoDone) {
+    try { const d = await demoApi({ action: "status" }); if (d.due) return showDemo(d); demoDone = true; } catch { /* Startseite trotzdem zeigen, Abfrage beim nächsten Öffnen */ }
+  }
   view = "home";
   document.getElementById("logoutBtn").classList.remove("hidden");
   const s = state;
@@ -522,7 +560,7 @@ function showThanks() {
 document.getElementById("logoutBtn").onclick = () => {
   if (PREVIEW) return;
   if (!confirm("Abmelden? Du brauchst danach wieder deinen Code.")) return;
-  localStorage.removeItem("ls_code"); code = null; state = null; showLogin();
+  localStorage.removeItem("ls_code"); code = null; state = null; demoDone = false; showLogin();
 };
 document.addEventListener("visibilitychange", () => { if (!PREVIEW && !document.hidden && state && view === "home") load(); });
 
@@ -537,6 +575,7 @@ if (PREVIEW) {
     else if (d.view === "consent") showConsent();
     else if (d.view === "prompt" && d.prompt) { document.getElementById("logoutBtn").classList.remove("hidden"); showPrompt(d.prompt, null); }
     else if (d.view === "thanks") showThanks();
+    else if (d.view === "demo") showDemo(d.demo || { intro: "", items: [] });
     else if (d.view === "chat") { document.getElementById("logoutBtn").classList.remove("hidden"); pvMsgs = [{ id: "r0", sender: "researcher", body: "Danke für deine Nachricht. Wir melden uns.", created_at: new Date().toISOString() }]; showChat(); }
     else showHome();
   });
