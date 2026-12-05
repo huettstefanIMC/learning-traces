@@ -358,7 +358,7 @@ async function loadStudyMeta() {
 function render() {
   $app.innerHTML = `<div class="shell">
     <aside>
-      <div class="brand"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="16" cy="16" r="8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 3"/><circle cx="16" cy="16" r="3.2" fill="#F2AD73"/></svg>Learning Traces</div>
+      <div class="brand"><svg viewBox="0 0 32 32"><ellipse cx="15" cy="19" rx="13.4" ry="5.4" transform="rotate(-27 15 19)" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="15" cy="19" r="2.5" fill="#F2AD73"/><g transform="translate(24.2 9.6) rotate(52) scale(0.72)"><path d="M-1.5 6.6 Q0 12.2 1.5 6.6 Z" fill="#F2AD73"/><path d="M-2.7 0.8 L-6 7 L-2.6 5.4 Z M2.7 0.8 L6 7 L2.6 5.4 Z" fill="var(--bg)" stroke="currentColor" stroke-width="1.527777777777778" stroke-linejoin="round"/><path d="M0 -9.5 C4 -5.6 4 1.5 2.8 6 L-2.8 6 C-4 1.5 -4 -5.6 0 -9.5 Z" fill="var(--bg)" stroke="currentColor" stroke-width="1.527777777777778" stroke-linejoin="round"/><circle cx="0" cy="-2.6" r="1.6" fill="#F2AD73"/></g></svg>Learning Traces</div>
       <label class="field" style="margin:0"><span>Aktuelle Studie</span><select id="studySel" ${S.studies.length ? "" : "disabled"}>${S.studies.map((s) => `<option value="${s.id}" ${s.id === S.study?.id ? "selected" : ""}>${esc(s.title)}</option>`).join("") || "<option>noch keine Studie</option>"}</select></label>
       ${AREAS.map((a) => `<div class="navgroup ng-${a.key} ${areaOf(S.tab).key === a.key ? "cur" : ""}">
         <div class="ng-head"><i></i>${a.label}</div>
